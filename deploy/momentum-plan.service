@@ -1,0 +1,17 @@
+[Unit]
+Description=Momentum-Bot Monatsplan
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/momentum/current/venv/bin/momentum plan
+TimeoutStartSec=1h
+User=momentum
+Environment=MOMENTUM_CONFIG=/etc/momentum/config.json MOMENTUM_DATA=/var/lib/momentum MOMENTUM_SC=/usr/local/bin/sc
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/momentum
+UMask=0077

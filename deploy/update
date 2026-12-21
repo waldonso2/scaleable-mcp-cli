@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Updates the app and `sc`; configuration and data stay.
+set -euo pipefail
+script=$(curl -fsSL "https://raw.githubusercontent.com/${MOMENTUM_REPO:-waldonso2/scaleable-mcp-cli}/${MOMENTUM_REF:-main}/install/setup.sh")
+exec bash -c "$script"

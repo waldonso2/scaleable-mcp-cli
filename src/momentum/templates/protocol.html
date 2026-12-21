@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block content %}
+{% if entries %}
+<table>
+<caption class="sr-only">Protokoll, neueste zuerst</caption>
+<thead><tr><th scope="col">Zeit</th><th scope="col">Aktion</th><th scope="col">Befehl</th><th scope="col">Ergebnis</th></tr></thead>
+<tbody>{% for e in entries %}<tr><td data-label="Zeit">{{ e.time }}</td><td data-label="Aktion">{{ e.action }}</td><td data-label="Befehl">{{ e.command }}</td><td data-label="Ergebnis">{{ e.result }}</td></tr>{% endfor %}</tbody>
+</table>
+{% else %}<p>Noch keine Einträge.</p>{% endif %}
+{% endblock %}

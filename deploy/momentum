@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# A command of the app as the service user: momentum set-password | plan | notify-test | discover
+set -euo pipefail
+app=/opt/momentum/current/venv/bin/momentum
+# set-password writes config.json, which only root may change.
+[ "${1:-}" = set-password ] && exec env MOMENTUM_CONFIG=/etc/momentum/config.json "$app" "$@"
+exec runuser -u momentum -- env MOMENTUM_CONFIG=/etc/momentum/config.json MOMENTUM_DATA=/var/lib/momentum \
+  MOMENTUM_SC=/usr/local/bin/sc "$app" "$@"

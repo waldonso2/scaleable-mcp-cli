@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# One-click on the Proxmox VE host: an unprivileged Debian 13 LXC with the Momentum-Bot.
+#   bash -c "$(curl -fsSL https://raw.githubusercontent.com/waldonso2/scaleable-mcp-cli/main/install/proxmox.sh)"
+set -euo pipefail
+
+REPO="${MOMENTUM_REPO:-waldonso2/scaleable-mcp-cli}"
+REF="${MOMENTUM_REF:-main}"
+RAW="https://raw.githubusercontent.com/$REPO/$REF"
+
+die() { echo "Fehler: $*" >&2; exit 1; }
+# ask VARIABLE "Question" default
+ask() {
+  local answer=""
+  read -r -p "$2${3:+ [$3]}: " answer
+  printf -v "$1" '%s' "${answer:-$3}"
+}
+
+{ command -v pct && command -v pveam; } >/dev/null || die "Dieses Skript läuft auf dem Proxmox-Host."
+[ "$(id -u)" = 0 ] || die "Bitte als root ausführen."
+
+ask CTID "Container-ID" "$(pvesh get /cluster/nextid)"
+[[ "$CTID" =~ ^[0-9]+$ ]] || die "Die Container-ID muss eine Zahl sein."
+# Running again on our own container updates it; a foreign container is never touched.
+if pct status "$CTID" >/dev/null 2>&1; then
+  grep -q '^hostname: momentum-bot$' <<<"$(pct config "$CTID")" || die "Container $CTID gehört nicht zum Momentum-Bot."
+  echo "Container $CTID ist schon da - aktualisiere ..."
+  pct start "$CTID" 2>/dev/null || true
+  pct exec "$CTID" -- env MOMENTUM_REPO="$REPO" MOMENTUM_REF="$REF" update
+  exit 0
+fi
+
+default_storage=$(pvesm status -content rootdir | awk 'NR==2 {print $1}')
+ask STORAGE "Speicher für den Container" "$default_storage"
+ask NET "Netzwerk: dhcp oder IP/Maske (z. B. 192.168.1.50/24)" dhcp
+netconf="name=eth0,bridge=vmbr0,ip=$NET"
+if [ "$NET" != dhcp ]; then
+  ask GATEWAY "Gateway" ""
+  [ -n "$GATEWAY" ] || die "Bei fester IP ist ein Gateway nötig."
+  netconf="$netconf,gw=$GATEWAY"
+fi
+while :; do
+  read -r -s -p "App-Passwort (mind. 8 Zeichen): " PASSWORD; echo
+  read -r -s -p "Passwort wiederholen: " again; echo
+  [ "${#PASSWORD}" -ge 8 ] && [ "$PASSWORD" = "$again" ] && break
+  echo "Zu kurz oder nicht gleich."
+done
+ask NOTIFY_URL "Benachrichtigungs-URL (ntfy-Topic oder Home-Assistant-Webhook, leer = keine)" ""
+
+echo "Lade Debian-13-Vorlage ..."
+pveam update >/dev/null
+template=$(pveam available --section system | awk '{print $2}' | grep '^debian-13-standard' | sort -V | tail -n1)
+[ -n "$template" ] || die "Keine Debian-13-Vorlage gefunden."
+template_storage=$(pvesm status -content vztmpl | awk 'NR==2 {print $1}')
+grep -qF "$template" <<<"$(pveam list "$template_storage")" || pveam download "$template_storage" "$template" >/dev/null
+
+pct create "$CTID" "$template_storage:vztmpl/$template" \
+  --hostname momentum-bot --unprivileged 1 --features nesting=1 \
+  --cores 1 --memory 512 --swap 256 --rootfs "$STORAGE:4" \
+  --net0 "$netconf" --onboot 1 --timezone Europe/Berlin
+pct start "$CTID"
+
+echo "Warte auf das Netzwerk ..."
+for _ in $(seq 60); do
+  pct exec "$CTID" -- getent hosts github.com >/dev/null 2>&1 && break
+  sleep 2
+done
+address=$(pct exec "$CTID" -- hostname -I | awk '{print $1}')
+[ -n "$address" ] || die "Der Container hat keine IP-Adresse."
+
+pct exec "$CTID" -- bash -c "apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq curl ca-certificates >/dev/null"
+pct exec "$CTID" -- env MOMENTUM_REPO="$REPO" MOMENTUM_REF="$REF" NOTIFY_URL="$NOTIFY_URL" PUBLIC_URL="http://$address:8000" \
+  bash -c "s=\$(curl -fsSL '$RAW/install/setup.sh') && bash -c \"\$s\""
+# The password goes through stdin: it never appears in a process list or a file.
+printf '%s\n' "$PASSWORD" | pct exec "$CTID" -- bash -c '
+  set -e
+  MOMENTUM_CONFIG=/etc/momentum/config.json /opt/momentum/current/venv/bin/momentum set-password
+  systemctl restart momentum-web.service'
+
+cat <<DONE
+
+Momentum-Bot läuft:  http://$address:8000
+
+Nächste Schritte:
+  1. Im Scalable-Web: Profil > Sicherheit > Agentic Investing > Scalable CLI aktivieren
+     und die Zugriffsstufe wählen ("Voll" ist für Orders nötig).
+  2. Die Seite öffnen, mit dem App-Passwort anmelden, unter "Anmelden" bei Scalable anmelden.
+  3. Unter "Plan" den Plan berechnen - beim ersten Mal jede Order nur ansehen und verwerfen.
+Update später: pct exec $CTID -- update
+DONE

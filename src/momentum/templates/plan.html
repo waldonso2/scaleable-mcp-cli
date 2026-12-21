@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block content %}
+{% if job.running %}
+<p class="notice" role="status" data-reload="3">Berechnung läuft: {{ job.progress }}</p>
+{% else %}
+{% if job.message %}<p class="notice bad" role="alert">Berechnung fehlgeschlagen: {{ job.message }}</p>{% endif %}
+<div class="actions">
+<form method="post" action="/plan/neu"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Plan neu berechnen</button></form>
+{% if plan %}<form method="post" action="/plan/abgleichen"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Mit Depot abgleichen</button></form>{% endif %}
+</div>
+{% endif %}
+
+{% for isin, order in blocked.items() %}
+<div class="notice{% if order.status == 'unclear' %} bad{% endif %}">
+<p>{{ "Kauf" if order.side == "buy" else "Verkauf" }} {{ order.name }} ({{ isin }}), {{ order.time }}:
+{% if order.status == "unclear" %}<strong>Ergebnis unklar – in der Scalable-App prüfen!</strong>{% else %}an Scalable übermittelt.{% endif %}</p>
+<form method="post" action="/order/geprueft" class="actions"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="isin" value="{{ isin }}">
+{% if order.status == "unclear" %}
+<label for="ex-{{ isin }}">In der App geprüft – Order</label>
+<select id="ex-{{ isin }}" name="executed" required><option value="">bitte wählen</option><option value="ja">wurde ausgeführt</option><option value="nein">wurde nicht ausgeführt</option></select>
+<button>Vermerken</button>
+{% else %}<button>Sperre aufheben (in der App geprüft)</button>{% endif %}
+</form>
+</div>
+{% endfor %}
+
+{% if not plan %}<p>Noch kein Plan.</p>{% else %}
+<p>Stand: {{ plan.date|when }}{% if plan.reconciled %}, Depot abgeglichen {{ plan.reconciled|when }}, Kapital {{ plan.capital|eur }}{% endif %}</p>
+<h2>Auswahl</h2>
+<table>
+<caption class="sr-only">Ausgewählte Aktien mit Zielgewicht</caption>
+<thead><tr><th scope="col">Aktie</th><th scope="col">6 Monate</th><th scope="col">Zielgewicht</th><th scope="col">Ziel</th><th scope="col">Ist</th><th scope="col">ISIN</th></tr></thead>
+<tbody>
+{% for t in plan.targets %}
+<tr><td data-label="Aktie">{{ t.ticker }} · {{ t.name }}</td><td data-label="6 Monate">{{ t.mom|pct }}</td>
+<td data-label="Zielgewicht">{{ t.weight|pct }}</td>
+<td data-label="Ziel">{{ t.target_eur|eur if t.target_eur is defined else "–" }}</td>
+<td data-label="Ist">{{ t.current_eur|eur if t.current_eur is defined else "–" }}</td>
+<td data-label="ISIN">{% if t.isin %}{{ t.isin }}{% elif plan.reconciled %}
+<form method="post" action="/plan/isin" class="actions"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="ticker" value="{{ t.ticker }}">
+<strong class="bad-text">nicht eindeutig</strong>
+<input name="isin" list="isins-{{ t.ticker }}" aria-label="ISIN für {{ t.ticker }}" size="14" maxlength="12" required>
+<datalist id="isins-{{ t.ticker }}">{% for c in t.candidates or [] %}<option value="{{ c.isin }}">{{ c.name }}</option>{% endfor %}</datalist>
+<button>Speichern</button></form>
+<small>{% for c in t.candidates or [] %}{{ c.isin }} {{ c.name }}{% if not loop.last %}; {% endif %}{% endfor %}</small>
+{% else %}–{% endif %}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+
+<h2>Orderliste</h2>
+{% if plan.orders is none %}<p>Noch nicht mit dem Depot abgeglichen. Erst <a href="/scalable">bei Scalable anmelden</a>, dann „Mit Depot abgleichen“.</p>
+{% elif not plan.orders %}<p>Nichts zu tun.</p>
+{% else %}
+{% if not fresh %}<p class="notice bad" role="alert">Diese Orderliste ist nicht von heute. Vor der ersten Vorschau „Mit Depot abgleichen“.</p>{% endif %}
+<p>Erst alle Verkäufe, dann die Käufe. Jede Order einzeln, am besten während der US-Börsenzeit (15:30–22:00 Uhr). Käufe nach Betrag ergeben nur ganze Stücke.</p>
+<table>
+<caption class="sr-only">Orderliste: Verkäufe vor Käufen</caption>
+<thead><tr><th scope="col">Art</th><th scope="col">Aktie</th><th scope="col">Menge</th><th scope="col">Grund</th><th scope="col">Aktion</th></tr></thead>
+<tbody>
+{% for o in plan.orders %}
+<tr><td data-label="Art">{{ "Kauf" if o.side == "buy" else "Verkauf" }}</td><td data-label="Aktie">{{ o.ticker }} · {{ o.name }}<br><small>{{ o.isin }}</small></td>
+<td data-label="Menge">{% if o.side == "buy" %}{{ o.eur|eur }}{% else %}{{ o.shares }} Stk (ca. {{ o.eur|eur }}){% endif %}</td>
+<td data-label="Grund">{{ o.reason }}</td>
+<td data-label="Aktion">{% if o.isin in blocked %}gesperrt (siehe oben){% elif read_only or job.running or not fresh %}–{% else %}
+<form method="post" action="/order/vorschau"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="isin" value="{{ o.isin }}"><input type="hidden" name="side" value="{{ o.side }}">
+<button aria-label="Vorschau {{ 'Kauf' if o.side == 'buy' else 'Verkauf' }} {{ o.ticker }}">Vorschau</button></form>{% endif %}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+{% endif %}
+{% endif %}
+{% endblock %}

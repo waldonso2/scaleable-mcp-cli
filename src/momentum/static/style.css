@@ -1,0 +1,42 @@
+/* Colours as tokens, light and dark; every text colour meets WCAG 2.2 AA (4.5:1) on its background - the browser
+   test checks it in both schemes. No inline styles anywhere (the CSP forbids them): spacing goes through classes. */
+:root {
+  --bg: #fffcf0; --card: #f2f0e5; --text: #100f0f; --muted: #64635e; --accent: #205ea6; --line: #e6e4d9; --bad: #af3029;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #100f0f; --card: #1c1b1a; --text: #cecdc3; --muted: #878580; --accent: #66a0c8; --line: #282726; --bad: #e8705f;
+    color-scheme: dark; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 16px/1.5 system-ui, sans-serif; background: var(--bg); color: var(--text); }
+a { color: var(--accent); }
+.wrap { max-width: 960px; margin: 0 auto; padding: 0 16px; }
+header { border-bottom: 1px solid var(--line); padding: 12px 0; }
+.brand { font-weight: 700; text-decoration: none; }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--line); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+/* Phones: tables stack, each cell named by its data-label. */
+@media (max-width: 600px) {
+  thead { display: none; }
+  tr, td { display: block; }
+  td::before { content: attr(data-label) ": "; color: var(--muted); }
+}
+header .wrap { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; }
+nav { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+nav a { padding: 8px 0; }
+button, input, select { font: inherit; min-height: 44px; padding: 8px 12px; border: 1px solid var(--muted);
+  border-radius: 6px; background: var(--card); color: var(--text); max-width: 100%; }
+input[type=checkbox] { min-height: 0; }
+button:disabled { opacity: 0.5; }
+button.danger { border-color: var(--bad); color: var(--bad); font-weight: 700; }
+.stack { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-bottom: 8px; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
+.notice { border: 1px solid var(--muted); border-radius: 6px; padding: 8px 12px; background: var(--card); }
+.bad { border: 2px solid var(--bad); }
+.bad-text { color: var(--bad); }
+.code { font: 700 2rem/1.2 ui-monospace, monospace; letter-spacing: 0.1em; }
+pre { overflow-x: auto; background: var(--card); padding: 8px; border-radius: 6px; }
+code, a, td, li { overflow-wrap: anywhere; }
+footer { color: var(--muted); border-top: 1px solid var(--line); margin-top: 24px; }

@@ -2,7 +2,7 @@
 
 Not collected by `pytest` (no `test_` prefix); the CI job `performance` runs it on its own with continue-on-error:
 `pytest tests/perf_report.py -q`. The table goes to $GITHUB_STEP_SUMMARY (the run's summary page) and to
-$PERF_REPORT (default perf-report.md). Add the project's own measurements below (its main operation, its data).
+$PERF_REPORT (default perf-report.md).
 """
 
 from __future__ import annotations
@@ -13,11 +13,10 @@ import time
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
-from app.main import create_app
+from momentum import config, plan
 
-from .conftest import PAGES, PHONE
+from .conftest import PAGES, PHONE, open_order
 
 ROWS: list[tuple[str, str, str, str, str]] = []  # area, measure, value, reference, verdict
 
@@ -57,9 +56,10 @@ VITALS = """() => new Promise(done => {
 def test_web_vitals(site, browser):
     context = browser.new_context(viewport=PHONE)
     page = context.new_page()
+    key = open_order(page, site)
     vitals = {}
     for path in PAGES:
-        page.goto(site + path)
+        page.goto(site["url"] + path.format(order=key))
         vitals[path] = page.evaluate(VITALS)
     context.close()
     worst = {k: max(v[k] for v in vitals.values()) for k in ("ttfb", "lcp", "cls", "bytes")}
@@ -70,11 +70,13 @@ def test_web_vitals(site, browser):
     record("Web-UI", "Übertragen, größte Seite", worst["bytes"] / 1024, "KiB", 500, "Seitengewicht")
 
 
-def test_server_response():
-    client = TestClient(create_app())
+def test_depot_reconcile(site):
+    """The bot's main operation without the market download: depot read and order list."""
+    cfg = config.load()
+    current = plan.compute(cfg)
     times = []
-    for _ in range(50):
+    for _ in range(10):
         began = time.perf_counter()
-        client.get("/")
+        plan.reconcile(cfg, current)
         times.append((time.perf_counter() - began) * 1000)
-    record("Server", "Antwortzeit der Startseite, Median", statistics.median(times), "ms", 100, "Nielsen 0,1 s")
+    record("Kern", "Depotabgleich mit Fake-sc, Median", statistics.median(times), "ms", 1000, "Nielsen 1 s")

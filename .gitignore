@@ -5,3 +5,8 @@ build/
 dist/
 .coverage
 perf-report.md
+config.json
+state.json
+plan.json
+protocol.jsonl
+data/
