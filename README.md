@@ -13,6 +13,8 @@ Order siehst du einzeln als Vorschau und bestätigst sie selbst.** Gehandelt wir
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/waldonso2/scaleable-mcp-cli/main/install/proxmox.sh)"
 ```
 
+Adresse, IP und Port stehen danach in der Infobox des Containers in Proxmox und in seiner Konsole über der Anmeldung.
+
 Gefragt werden nur Container-ID, Speicher, Netz (DHCP oder feste IP), App-Passwort und optional eine
 Benachrichtigungs-URL. Ergebnis: ein unprivilegierter Debian-13-Container (1 vCPU, 512 MB, 4 GB, startet beim
 Booten) mit der App auf `https://<IP>:8443`.

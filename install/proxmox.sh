@@ -15,6 +15,21 @@ ask() {
   printf -v "$1" '%s' "${answer:-$3}"
 }
 
+# IP and port in the container's info box (Proxmox "Notes"). Notes of your own are never overwritten.
+note() {
+  local config address scheme port
+  config=$(pct config "$CTID")
+  if grep -q '^description:' <<<"$config" && ! grep -q '^description:.*Momentum-Bot' <<<"$config"; then
+    return 0
+  fi
+  address=$(pct exec "$CTID" -- hostname -I | awk '{print $1}')
+  read -r scheme port < <(pct exec "$CTID" -- python3 -c 'import json
+c = json.load(open("/etc/momentum/config.json"))
+print("https" if c.get("tls", True) else "http", c.get("port", 8443))')
+  pct set "$CTID" --description "$(printf '# Momentum-Bot\n\n**Web-App:** [%s://%s:%s](%s://%s:%s)\n\nIP: %s · Port: %s\n\nBei neuer IP (DHCP) den Installationsbefehl erneut ausführen; die Konsole zeigt immer die aktuelle.' \
+    "$scheme" "$address" "$port" "$scheme" "$address" "$port" "$address" "$port")"
+}
+
 { command -v pct && command -v pveam; } >/dev/null || die "Dieses Skript läuft auf dem Proxmox-Host."
 [ "$(id -u)" = 0 ] || die "Bitte als root ausführen."
 
@@ -26,6 +41,7 @@ if pct status "$CTID" >/dev/null 2>&1; then
   echo "Container $CTID ist schon da - aktualisiere ..."
   pct start "$CTID" 2>/dev/null || true
   pct exec "$CTID" -- env MOMENTUM_REPO="$REPO" MOMENTUM_REF="$REF" update
+  note
   exit 0
 fi
 
@@ -74,6 +90,7 @@ pct exec "$CTID" -- env MOMENTUM_REPO="$REPO" MOMENTUM_REF="$REF" NOTIFY_URL="$N
 printf '%s\n' "$PASSWORD" | pct exec "$CTID" -- bash -c '
   set -e
   momentum set-password'
+note
 fingerprint=$(pct exec "$CTID" -- openssl x509 -in /etc/momentum/tls/ca.pem -noout -fingerprint -sha256 | cut -d= -f2)
 
 cat <<DONE

@@ -146,6 +146,7 @@ configure() {
   settings
   install -m 0755 "$BASE/current/src/deploy/momentum" /usr/local/bin/momentum
   install -m 0755 "$BASE/current/src/deploy/update" /usr/local/bin/update
+  console_banner
   momentum renew-cert
   # Encrypts what 0.1.0 stored readable and moves the password hash out of config.json.
   momentum migrate
@@ -158,11 +159,23 @@ PY
   install -m 0644 "$BASE"/current/src/deploy/momentum-*.service "$BASE"/current/src/deploy/momentum-*.timer "$UNITS/"
 }
 
+address_parts() {
+  python3 -c 'import json, sys
+c = json.load(open(sys.argv[1]))
+print("https" if c.get("tls", True) else "http", c.get("port", 8443))' "$ETC/config.json"
+}
+
+# Shown above the console's login prompt; agetty fills in \4 (the current IPv4 address) each time.
+console_banner() {
+  local scheme port
+  read -r scheme port < <(address_parts)
+  install -d -m 0755 /etc/issue.d
+  printf 'Momentum-Bot:  %s://\\4:%s\n\n' "$scheme" "$port" >/etc/issue.d/momentum.issue
+}
+
 healthy() {
   local port scheme waited=0
-  read -r scheme port < <(python3 -c 'import json, sys
-c = json.load(open(sys.argv[1]))
-print("https" if c.get("tls", True) else "http", c.get("port", 8443))' "$ETC/config.json")
+  read -r scheme port < <(address_parts)
   until systemctl is-active --quiet momentum-web &&
     [[ "$(curl -fsSk --noproxy "*" --max-time 5 "$scheme://127.0.0.1:$port/healthz" 2>/dev/null)" == *'"ok":true'* ]]; do
     ((waited >= 90)) && return 1
