@@ -74,6 +74,7 @@ jobs:
       - run: "pip install --require-hashes --only-binary :all: -r requirements-dev.txt"
       - run: pip-audit -r requirements.txt --require-hashes --disable-pip --progress-spinner off
       - run: pip-audit -r requirements-verify.txt --require-hashes --disable-pip --progress-spinner off
+      - run: pip-audit -r requirements-dev.txt --require-hashes --disable-pip --progress-spinner off
 
   performance:
     # Measured and reported on the run's summary page (KENNZAHLEN.md), never failing the build.
