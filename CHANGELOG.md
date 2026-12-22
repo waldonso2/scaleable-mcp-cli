@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.3
+
+- Proxmox-Installation mit Dialogfenstern (Standard oder Erweitert, mit Kernen, Arbeitsspeicher, Platte und Bridge),
+  Fortschritt mit Häkchen. Ein vorhandener Momentum-Bot wird zum Aktualisieren angeboten.
+
 ## 0.2.2
 
 - Proxmox: Die Infobox des Containers zeigt Adresse, IP und Port der Web-App (eigene Notizen bleiben unangetastet).

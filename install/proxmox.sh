@@ -8,11 +8,20 @@ REF="${MOMENTUM_REF:-main}"
 RAW="https://raw.githubusercontent.com/$REPO/$REF"
 
 die() { echo "Fehler: $*" >&2; exit 1; }
-# ask VARIABLE "Question" default
-ask() {
-  local answer=""
-  read -r -p "$2${3:+ [$3]}: " answer
-  printf -v "$1" '%s' "${answer:-$3}"
+# Dialogs as in the community scripts; whiptail draws on the terminal and hands the answer back on stdout.
+dialog() { whiptail --backtitle "Momentum-Bot · Proxmox VE" --title "$1" "${@:2}" 3>&1 1>&2 2>&3; }
+input() { dialog "$1" --inputbox "$2" 10 68 "$3" || die "Abgebrochen."; }
+secret() { dialog "$1" --passwordbox "$2" 10 68 || die "Abgebrochen."; }
+# step "Text" command...: one line with a tick; the command's output is only shown when it fails.
+step() {
+  printf '  ⏳ %s ...' "$1"
+  if "${@:2}" >>"$LOG" 2>&1; then
+    printf '\r  ✔️  %s\033[K\n' "$1"
+  else
+    printf '\r  ✖️  %s\033[K\n' "$1"
+    tail -n 30 "$LOG" >&2
+    die "Abgebrochen bei: $1"
+  fi
 }
 
 # IP and port in the container's info box (Proxmox "Notes"). Notes of your own are never overwritten.
@@ -30,61 +39,90 @@ print("https" if c.get("tls", True) else "http", c.get("port", 8443))')
     "$scheme" "$address" "$port" "$scheme" "$address" "$port" "$address" "$port")"
 }
 
-{ command -v pct && command -v pveam; } >/dev/null || die "Dieses Skript läuft auf dem Proxmox-Host."
+{ command -v pct && command -v pveam && command -v whiptail; } >/dev/null || die "Dieses Skript läuft auf dem Proxmox-Host."
 [ "$(id -u)" = 0 ] || die "Bitte als root ausführen."
+LOG=$(mktemp)
+trap 'rm -f "$LOG"' EXIT
 
-ask CTID "Container-ID" "$(pvesh get /cluster/nextid)"
-[[ "$CTID" =~ ^[0-9]+$ ]] || die "Die Container-ID muss eine Zahl sein."
-# Running again on our own container updates it; a foreign container is never touched.
-if pct status "$CTID" >/dev/null 2>&1; then
+# An existing bot is offered for an update first; a foreign container is never touched.
+CTID=$(pct list 2>/dev/null | awk '$NF == "momentum-bot" {print $1; exit}')
+if [ -n "$CTID" ] && dialog "Momentum-Bot" --yesno "Container $CTID ist schon da.\n\nAktualisieren? (Nein = einen weiteren anlegen)" 11 68; then
   grep -q '^hostname: momentum-bot$' <<<"$(pct config "$CTID")" || die "Container $CTID gehört nicht zum Momentum-Bot."
-  echo "Container $CTID ist schon da - aktualisiere ..."
   pct start "$CTID" 2>/dev/null || true
   pct exec "$CTID" -- env MOMENTUM_REPO="$REPO" MOMENTUM_REF="$REF" update
   note
   exit 0
 fi
 
-default_storage=$(pvesm status -content rootdir | awk 'NR==2 {print $1}')
-ask STORAGE "Speicher für den Container" "$default_storage"
-ask NET "Netzwerk: dhcp oder IP/Maske (z. B. 192.168.1.50/24)" dhcp
-netconf="name=eth0,bridge=vmbr0,ip=$NET"
-if [ "$NET" != dhcp ]; then
-  ask GATEWAY "Gateway" ""
-  [ -n "$GATEWAY" ] || die "Bei fester IP ist ein Gateway nötig."
-  netconf="$netconf,gw=$GATEWAY"
+mode=$(dialog "Einstellungen" --menu "Wie soll installiert werden?" 12 68 2 \
+  standard "Standard: DHCP, 1 Kern, 512 MB, 4 GB" \
+  erweitert "Erweitert: alles selbst wählen") || die "Abgebrochen."
+CTID=$(pvesh get /cluster/nextid)
+STORAGE=$(pvesm status -content rootdir | awk 'NR==2 {print $1}')
+BRIDGE=vmbr0 NET=dhcp CORES=1 MEMORY=512 DISK=4 gateway=""
+if [ "$mode" = erweitert ]; then
+  CTID=$(input "Container-ID" "Nummer des neuen Containers" "$CTID")
+  mapfile -t stores < <(pvesm status -content rootdir | awk 'NR>1 {print $1; print $2}')
+  STORAGE=$(dialog "Speicher" --menu "Speicher für den Container" 16 68 6 "${stores[@]}") || die "Abgebrochen."
+  DISK=$(input "Festplatte" "Größe in GB" "$DISK")
+  CORES=$(input "CPU" "Anzahl Kerne" "$CORES")
+  MEMORY=$(input "Arbeitsspeicher" "Größe in MB" "$MEMORY")
+  BRIDGE=$(input "Netzwerk" "Bridge" "$BRIDGE")
+  NET=$(input "IP-Adresse" "dhcp oder IP/Maske, z. B. 192.168.1.50/24" "$NET")
+  [ "$NET" = dhcp ] || gateway=$(input "Gateway" "Gateway-Adresse (bei fester IP nötig)" "")
 fi
-while :; do
-  read -r -s -p "App-Passwort (mind. 8 Zeichen): " PASSWORD; echo
-  read -r -s -p "Passwort wiederholen: " again; echo
-  [ "${#PASSWORD}" -ge 8 ] && [ "$PASSWORD" = "$again" ] && break
-  echo "Zu kurz oder nicht gleich."
+for number in "$CTID" "$DISK" "$CORES" "$MEMORY"; do
+  [[ "$number" =~ ^[0-9]+$ ]] || die "Container-ID, Festplatte, Kerne und Speicher müssen Zahlen sein."
 done
-ask NOTIFY_URL "Benachrichtigungs-URL (ntfy-Topic oder Home-Assistant-Webhook, leer = keine)" ""
+netconf="name=eth0,bridge=$BRIDGE,ip=$NET"
+if [ "$NET" != dhcp ]; then
+  [ -n "$gateway" ] || die "Bei fester IP ist ein Gateway nötig."
+  netconf="$netconf,gw=$gateway"
+fi
+! pct status "$CTID" >/dev/null 2>&1 || die "Die Container-ID $CTID ist schon vergeben."
 
-echo "Lade Debian-13-Vorlage ..."
-pveam update >/dev/null
+hint="Mindestens 8 Zeichen"
+while :; do
+  PASSWORD=$(secret "App-Passwort" "$hint")
+  again=$(secret "App-Passwort" "Passwort wiederholen")
+  [ "${#PASSWORD}" -ge 8 ] && [ "$PASSWORD" = "$again" ] && break
+  hint="Zu kurz oder nicht gleich. Mindestens 8 Zeichen"
+done
+NOTIFY_URL=$(input "Benachrichtigung" "ntfy-Topic oder Home-Assistant-Webhook (leer = keine)" "")
+
+dialog "Zusammenfassung" --yesno "Container $CTID (momentum-bot, Debian 13, unprivilegiert)
+Speicher: $STORAGE, $DISK GB
+CPU/RAM:  $CORES Kern(e), $MEMORY MB
+Netzwerk: $BRIDGE, $NET
+
+Jetzt erstellen?" 14 68 || die "Abgebrochen."
+
+step "Vorlagenliste laden" pveam update
 template=$(pveam available --section system | awk '{print $2}' | grep '^debian-13-standard' | sort -V | tail -n1)
 [ -n "$template" ] || die "Keine Debian-13-Vorlage gefunden."
 template_storage=$(pvesm status -content vztmpl | awk 'NR==2 {print $1}')
-grep -qF "$template" <<<"$(pveam list "$template_storage")" || pveam download "$template_storage" "$template" >/dev/null
+grep -qF "$template" <<<"$(pveam list "$template_storage")" ||
+  step "Debian-13-Vorlage herunterladen" pveam download "$template_storage" "$template"
 
-pct create "$CTID" "$template_storage:vztmpl/$template" \
+step "Container $CTID anlegen" pct create "$CTID" "$template_storage:vztmpl/$template" \
   --hostname momentum-bot --unprivileged 1 --features nesting=1 \
-  --cores 1 --memory 512 --swap 256 --rootfs "$STORAGE:4" \
+  --cores "$CORES" --memory "$MEMORY" --swap 256 --rootfs "$STORAGE:$DISK" \
   --net0 "$netconf" --onboot 1 --timezone Europe/Berlin
-pct start "$CTID"
+step "Container starten" pct start "$CTID"
 
-echo "Warte auf das Netzwerk ..."
-for _ in $(seq 60); do
-  pct exec "$CTID" -- getent hosts github.com >/dev/null 2>&1 && break
-  sleep 2
-done
+network() {
+  for _ in $(seq 60); do
+    pct exec "$CTID" -- getent hosts github.com && return 0
+    sleep 2
+  done
+  return 1
+}
+step "Auf das Netzwerk warten" network
 address=$(pct exec "$CTID" -- hostname -I | awk '{print $1}')
 [ -n "$address" ] || die "Der Container hat keine IP-Adresse."
 
-pct exec "$CTID" -- bash -c "apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq curl ca-certificates >/dev/null"
-pct exec "$CTID" -- env MOMENTUM_REPO="$REPO" MOMENTUM_REF="$REF" NOTIFY_URL="$NOTIFY_URL" PUBLIC_URL="https://$address:8443" \
+step "Grundpakete installieren" pct exec "$CTID" -- bash -c "apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq curl ca-certificates >/dev/null"
+step "Momentum-Bot installieren (einige Minuten)" pct exec "$CTID" -- env MOMENTUM_REPO="$REPO" MOMENTUM_REF="$REF" NOTIFY_URL="$NOTIFY_URL" PUBLIC_URL="https://$address:8443" \
   bash -c "s=\$(curl -fsSL '$RAW/install/setup.sh') && bash -c \"\$s\""
 # The password goes through stdin: it never appears in a process list or a file.
 printf '%s\n' "$PASSWORD" | pct exec "$CTID" -- bash -c '

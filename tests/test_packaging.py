@@ -25,7 +25,7 @@ def test_every_file_the_scripts_use_is_in_git():
 
 FAKE_PCT = """#!/bin/sh
 case "$1" in
-  status) exit 0 ;;
+  list) echo "101 running momentum-bot" ;;
   config) echo "hostname: momentum-bot"; cat "$FAKE/notes" 2>/dev/null ;;
   set) printf '%s' "$4" >"$FAKE/set" ;;
   exec) case "$*" in *hostname*) echo "192.168.1.50 " ;; *python3*) echo "https 8443" ;; esac ;;
@@ -37,13 +37,61 @@ esac
     ("", True), ("description: # Momentum-Bot%0Aalt", True), ("description: meine Notizen", False)])
 def test_proxmox_info_box_names_ip_and_port(tmp_path, notes, written):
     for name, script in {"pct": FAKE_PCT, "pveam": "#!/bin/sh\n", "id": "#!/bin/sh\necho 0\n",
-                         "pvesh": "#!/bin/sh\necho 101\n"}.items():
+                         "pvesh": "#!/bin/sh\necho 101\n",
+                         "whiptail": "#!/bin/sh\n"}.items():
         (tmp_path / name).write_text(script)
         (tmp_path / name).chmod(0o755)
     (tmp_path / "notes").write_text(notes)
-    subprocess.run(["bash", str(ROOT / "install/proxmox.sh")], input="101\n", text=True, check=True,
+    subprocess.run(["bash", str(ROOT / "install/proxmox.sh")], text=True, check=True,
                    env={"PATH": f"{tmp_path}:{os.environ['PATH']}", "FAKE": str(tmp_path)}, capture_output=True)
     assert (tmp_path / "set").exists() == written
     if written:
         text = (tmp_path / "set").read_text()
         assert "https://192.168.1.50:8443" in text and "Port: 8443" in text
+
+
+# Answers every dialog: the advanced menu entry, a password, everything else with the offered default.
+FAKE_WHIPTAIL = """#!/bin/bash
+args=("$@")
+for i in "${!args[@]}"; do
+  case "${args[$i]}" in
+    --menu) case "$*" in *"den Container"*) echo -n local-lvm >&2 ;; *) echo -n "$MODE" >&2 ;; esac ;;
+    --inputbox) echo -n "${args[$((i + 4))]:-}" >&2 ;;
+    --passwordbox) echo -n geheim-genug >&2 ;;
+  esac
+done
+"""
+
+FAKE_HOST = """#!/bin/sh
+case "$1" in
+  list) ;;
+  status) exit 1 ;;
+  create) echo "$@" >"$FAKE/create" ;;
+  config) echo "hostname: momentum-bot" ;;
+  set) printf '%s' "$4" >"$FAKE/set" ;;
+  exec) case "$*" in
+      *"hostname -I"*) echo "192.168.1.50 " ;;
+      *python3*) echo "https 8443" ;;
+      *set-password*) cat >"$FAKE/password" ;;
+      *openssl*) echo "SHA256 Fingerprint=AA:BB" ;;
+    esac ;;
+esac
+"""
+
+
+@pytest.mark.parametrize("mode", ["standard", "erweitert"])
+def test_proxmox_install_dialogs_build_the_container(tmp_path, mode):
+    scripts = {"pct": FAKE_HOST, "whiptail": FAKE_WHIPTAIL, "id": "#!/bin/sh\necho 0\n",
+               "pvesh": "#!/bin/sh\necho 105\n",
+               "pveam": "#!/bin/sh\necho 'system debian-13-standard_13.1-1_amd64.tar.zst'\n",
+               "pvesm": "#!/bin/sh\necho 'Name Type'\necho 'local-lvm lvmthin'\n"}
+    for name, script in scripts.items():
+        (tmp_path / name).write_text(script)
+        (tmp_path / name).chmod(0o755)
+    done = subprocess.run(["bash", str(ROOT / "install/proxmox.sh")], text=True, check=True, capture_output=True,
+                          env={"PATH": f"{tmp_path}:{os.environ['PATH']}", "FAKE": str(tmp_path), "MODE": mode})
+    created = (tmp_path / "create").read_text()
+    assert "create 105" in created and "--rootfs local-lvm:4" in created and "ip=dhcp" in created
+    assert (tmp_path / "password").read_text() == "geheim-genug\n"
+    assert "geheim-genug" not in done.stdout + done.stderr
+    assert "https://192.168.1.50:8443" in done.stdout

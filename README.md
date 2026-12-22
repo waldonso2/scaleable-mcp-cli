@@ -15,8 +15,8 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/waldonso2/scaleable-mcp-
 
 Adresse, IP und Port stehen danach in der Infobox des Containers in Proxmox und in seiner Konsole über der Anmeldung.
 
-Gefragt werden nur Container-ID, Speicher, Netz (DHCP oder feste IP), App-Passwort und optional eine
-Benachrichtigungs-URL. Ergebnis: ein unprivilegierter Debian-13-Container (1 vCPU, 512 MB, 4 GB, startet beim
+Die Installation läuft in Dialogfenstern wie bei den Community-Scripts: **Standard** fragt nur App-Passwort und
+optional eine Benachrichtigungs-URL, **Erweitert** auch Container-ID, Speicher, Größe, CPU, RAM und Netz. Ergebnis: ein unprivilegierter Debian-13-Container (1 vCPU, 512 MB, 4 GB, startet beim
 Booten) mit der App auf `https://<IP>:8443`.
 
 Der Browser warnt beim ersten Aufruf: Der Container hat eine eigene kleine Zertifizierungsstelle. Unter
