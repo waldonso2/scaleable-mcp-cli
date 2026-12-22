@@ -58,14 +58,24 @@ Bestätigung je Aktie Name und ISIN in der Vorschau vergleichen.**
 
 ## Technik und Sicherheit
 
-- FastAPI + Jinja2 aus der Repo-Vorlage (keine neue Abhängigkeit); Formulare ohne `python-multipart`.
-- Login: scrypt-Hash in `config.json`, Sitzung im Speicher (8 h), Cookie `HttpOnly`/`SameSite=Strict`, CSRF-Token,
-  5 Fehlversuche → 1 Minute Pause (für alle gemeinsam).
-- Kein TLS in der App (Heimnetz); im Netz ist das Passwort mitlesbar. HTTPS über Tailscale oder Reverse Proxy.
+- FastAPI + Jinja2 aus der Repo-Vorlage; Formulare ohne `python-multipart`. Zusätzlich nur `cryptography`
+  (AES-GCM, Zertifikate); `sigstore` nur im Prüfer der Releases.
+- Zwei Schlüssel-Ebenen (`crypto.py`): Passwort-Hash und Protokoll unter dem Schlüssel des Dienstes (Anmeldung und
+  Ereignisse auch im gesperrten Zustand); Sitzung, Stand und Plan unter einem Datenschlüssel, den der
+  Dienstschlüssel, mit Passphrase zusätzlich scrypt daraus, umschließt. Ein Passphrasenwechsel ersetzt atomar nur
+  diese eine Datei (kein Umverschlüsseln, der Datenschlüssel bleibt).
+- **Post-Quanten:** Die Daten sind symmetrisch verschlüsselt (AES-256), dafür braucht es kein neues Verfahren.
+  Gefährdet ist der Schlüsselaustausch der Verbindung: TLS 1.3 mit X25519MLKEM768. Erzwungen wird er nicht, weil
+  Python bis 3.14 die TLS-Gruppen nicht einstellen kann; OpenSSL 3.5 bevorzugt ihn. CI-Job `post-quantum` prüft die
+  Aushandlung. Deshalb Debian 13 (Ubuntu 24.04 hat OpenSSL 3.0).
+- **Kein Einmal-Code** für das erste Passwort: Es wird bei der Installation auf der Konsole gesetzt, die App hat
+  keine offene Einrichtungsseite.
+- Die `sc`-Sitzung wird für jeden Aufruf in ein privates `/tmp` entschlüsselt, danach wieder verschlüsselt und
+  gelöscht. Scheitert das Speichern, gilt trotzdem das Ergebnis des Aufrufs (eine gesendete Order bleibt gesendet).
 - „Nur Heimnetz“ prüft die Absenderadresse; `X-Forwarded-For` wird nicht geglaubt.
-- Die `sc`-Sitzung liegt als Datei in `/var/lib/momentum/sc` (nur Nutzer `momentum`); ein Container-Backup enthält sie.
+- Installation und Update nehmen nur Releases mit Build-Provenance von `release.yml` auf `main`. Grenze: Die erste
+  Installation vertraut den Skripten von `main`; wer `main` ändern kann, kann auch ein Release bauen. Branch-Schutz
+  für `main` und die Umgebung `release` sind Einstellungen im Repository.
 - `sc` wird nur installiert, wenn die Minisign-Signatur von Scalable und die SHA-256-Summe stimmen.
-- Die App selbst wird beim Installieren und bei `update` vom Branch `main` geladen (HTTPS, **ohne Signatur**): Wer
-  `main` ändern kann, ändert auch deinen Container. Abhängigkeiten sind mit Hashes gesperrt.
 - Neue Releases von `sc` werden bei `update` übernommen, obwohl Scalable keine stabile JSON-Form garantiert. Zum
   Festhalten: `SC_VERSION=v1.4.0 update`.

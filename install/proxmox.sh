@@ -68,17 +68,21 @@ address=$(pct exec "$CTID" -- hostname -I | awk '{print $1}')
 [ -n "$address" ] || die "Der Container hat keine IP-Adresse."
 
 pct exec "$CTID" -- bash -c "apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq curl ca-certificates >/dev/null"
-pct exec "$CTID" -- env MOMENTUM_REPO="$REPO" MOMENTUM_REF="$REF" NOTIFY_URL="$NOTIFY_URL" PUBLIC_URL="http://$address:8000" \
+pct exec "$CTID" -- env MOMENTUM_REPO="$REPO" MOMENTUM_REF="$REF" NOTIFY_URL="$NOTIFY_URL" PUBLIC_URL="https://$address:8443" \
   bash -c "s=\$(curl -fsSL '$RAW/install/setup.sh') && bash -c \"\$s\""
 # The password goes through stdin: it never appears in a process list or a file.
 printf '%s\n' "$PASSWORD" | pct exec "$CTID" -- bash -c '
   set -e
-  MOMENTUM_CONFIG=/etc/momentum/config.json /opt/momentum/current/venv/bin/momentum set-password
-  systemctl restart momentum-web.service'
+  momentum set-password'
+fingerprint=$(pct exec "$CTID" -- openssl x509 -in /etc/momentum/tls/ca.pem -noout -fingerprint -sha256 | cut -d= -f2)
 
 cat <<DONE
 
-Momentum-Bot läuft:  http://$address:8000
+Momentum-Bot läuft:  https://$address:8443
+
+Der Browser warnt beim ersten Mal (eigene Zertifizierungsstelle dieses Containers). Das CA-Zertifikat unter
+"Sicherheit" herunterladen und importieren; sein Fingerabdruck (SHA-256):
+  $fingerprint
 
 Nächste Schritte:
   1. Im Scalable-Web: Profil > Sicherheit > Agentic Investing > Scalable CLI aktivieren

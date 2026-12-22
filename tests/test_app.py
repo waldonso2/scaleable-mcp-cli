@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from momentum import cli, config, store, strategy, web
+from momentum import cli, config, store, strategy
 from momentum.web import CSP, create_app
 
 from .conftest import ISINS, OWN_ETF, PASSWORD, Browser, etf
@@ -18,7 +18,7 @@ AAA = ISINS["AAA"]
 
 
 def client(address: str = "192.168.1.20") -> TestClient:
-    return TestClient(create_app(), client=(address, 1234), follow_redirects=False)
+    return TestClient(create_app(), base_url="http://localhost", client=(address, 1234), follow_redirects=False)
 
 
 def test_login_is_required_for_every_page(world):
@@ -32,7 +32,7 @@ def test_login_is_required_for_every_page(world):
 
 def test_wrong_password_lockout_and_cookie_flags(world):
     c = client()
-    for _ in range(web.MAX_FAILURES):
+    for _ in range(5):
         assert c.post("/anmelden-app", data={"password": "wrong"}).status_code == 401
     assert "Zu viele" in c.post("/anmelden-app", data={"password": PASSWORD}).text
     cookie = client().post("/anmelden-app", data={"password": PASSWORD}).headers["set-cookie"].lower()
@@ -207,7 +207,7 @@ def test_cli_password_and_notify_test(world, hook, monkeypatch):
     assert cli.main(["set-password"]) == 1
     monkeypatch.setattr("sys.stdin", io.StringIO("a much longer one\n"))
     assert cli.main(["set-password"]) == 0
-    assert config.check_password("a much longer one", config.load()["password_hash"])
+    assert config.check_password("a much longer one", store.auth()["password_hash"])
     assert not config.check_password("x", "")
     assert cli.main(["notify-test"]) == 1  # no URL
     settings(notify_url="ftp://nope")
@@ -221,8 +221,8 @@ def test_serve_binds_as_configured(world, monkeypatch):
 
     seen = {}
     monkeypatch.setattr(uvicorn, "run", lambda app, **kw: seen.update(kw))
-    assert cli.main(["serve"]) == 0
-    assert seen["port"] == 8000 and seen["proxy_headers"] is False
+    assert cli.main(["serve"]) == 0  # tls off in the test config: plain HTTP behind a proxy
+    assert seen["port"] == 8443 and seen["proxy_headers"] is False
 
 
 def test_yesterdays_order_list_cannot_be_previewed(web, world):

@@ -15,10 +15,17 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/waldonso2/scaleable-mcp-
 
 Gefragt werden nur Container-ID, Speicher, Netz (DHCP oder feste IP), App-Passwort und optional eine
 Benachrichtigungs-URL. Ergebnis: ein unprivilegierter Debian-13-Container (1 vCPU, 512 MB, 4 GB, startet beim
-Booten) mit der App auf `http://<IP>:8000`.
+Booten) mit der App auf `https://<IP>:8443`.
+
+Der Browser warnt beim ersten Aufruf: Der Container hat eine eigene kleine Zertifizierungsstelle. Unter
+**Sicherheit** das CA-Zertifikat herunterladen und auf deinen Geräten importieren; den Fingerabdruck zeigt auch das
+Installationsskript. Sie darf nur diesen Container zertifizieren (eigener Name und Adressen).
 
 Das Skript läuft als root auf deinem Proxmox-Host. Wenn du das vorher prüfen willst: erst
-[`install/proxmox.sh`](install/proxmox.sh) und [`install/setup.sh`](install/setup.sh) lesen.
+[`install/proxmox.sh`](install/proxmox.sh), [`install/setup.sh`](install/setup.sh) und
+[`deploy/update`](deploy/update) lesen. Installiert wird nur ein **signiertes Release**: Die Herkunft (GitHub
+Build Provenance) und die Prüfsumme jeder Datei werden geprüft, bevor etwas davon läuft. Vertraut wird beim ersten
+Mal den Skripten und dem Prüfer vom Branch `main`, danach nur noch dem installierten Prüfer.
 
 ## Einrichtung bei Scalable
 
@@ -56,7 +63,8 @@ Gut zu wissen:
 
 ## Einstellungen
 
-`/etc/momentum/config.json` im Container, danach `systemctl restart momentum-web`.
+`/etc/momentum/config.json` im Container, danach `systemctl restart momentum-web`. Befehle laufen im Container mit
+`momentum <befehl>` (als Dienstnutzer, mit dem Schlüssel).
 
 | Schlüssel | Standard | Bedeutung |
 |---|---|---|
@@ -68,29 +76,53 @@ Gut zu wissen:
 | `notify_url` | leer | ntfy-Topic-URL oder Home-Assistant-Webhook (`…/api/webhook/<id>`) |
 | `public_url` | bei Installation gesetzt | Link in der Nachricht |
 | `read_only` | false | Nur-Lese-Modus ohne Order-Knöpfe (danach neu bei Scalable anmelden) |
-| `bind`, `port` | `0.0.0.0`, 8000 | Adresse der Web-App |
+| `bind`, `port` | `0.0.0.0`, 8443 | Adresse der Web-App (HTTPS) |
+| `redirect_port` | 8000 | leitet HTTP auf HTTPS um, 0 = aus |
+| `tls` | true | `false` nur hinter einem Reverse Proxy, der selbst HTTPS macht |
+| `allowed_hosts` | leer | weitere Namen, unter denen die App antwortet (IP-Adressen immer) |
 | `allowed_networks` | private Netze + Tailscale | nur diese Absender werden bedient |
 | `secure_cookie` | false | auf `true`, wenn die App nur über HTTPS erreicht wird |
 
-Neues App-Passwort: `momentum set-password`, dann `systemctl restart momentum-web`. Testnachricht:
+Neues App-Passwort: `momentum set-password` (beendet alle Sitzungen). Testnachricht:
 `momentum notify-test`. Home Assistant liest `trigger.json.message` und `trigger.json.url`.
+
+## Sicherheit
+
+| Was | Wie |
+|---|---|
+| Verbindung | HTTPS, nur TLS 1.3. Schlüsselaustausch post-quanten-hybrid **X25519MLKEM768** (OpenSSL 3.5); Browser ohne ML-KEM verhandeln X25519. |
+| Gespeicherte Daten | Scalable-Sitzung, Stand, Plan, Protokoll und App-Passwort-Hash mit AES-256-GCM (mit 256-Bit-Schlüsseln auch gegen Quantencomputer belastbar). Der Schlüssel liegt nicht im Datenverzeichnis, sondern verschlüsselt durch `systemd-creds`. |
+| Master-Passphrase | Optional unter *Sicherheit*. Ohne sie enthält ein Container-Backup Daten und Schlüssel. Nach einem Neustart einmal eingeben; vorher erinnert der Monatsplan nur. |
+| Scalable CLI | läuft abgeschottet (Landlock) und sieht weder Daten noch Schlüssel |
+| Anmeldung | Sperre nach 5 Fehlversuchen je Gerät (30 insgesamt), Sitzungsende nach 30 Minuten ohne Nutzung bzw. 12 Stunden, neues Passwort beendet alle Sitzungen |
+| Netz | nur `allowed_networks`, nur bekannte Namen, keine Anfragen fremder Websites |
+| Updates | nur signierte Releases; startet die neue Version nicht, kommt die vorherige samt Daten zurück |
+
+Nicht post-quanten-sicher sind die Signaturen (Zertifikat, Release-Nachweis, Scalables Signatur): Dafür gibt es in
+Browsern und bei GitHub noch nichts. Die Verbindung von `sc` zu Scalable bestimmt Scalable.
+
+## Sicherung
+
+```bash
+momentum backup > momentum.mbk     # im Container (pct enter <ID>), fragt eine eigene Passphrase ab
+momentum restore < momentum.mbk    # auch in einem neuen Container; danach neu bei Scalable anmelden
+```
 
 ## Zugriff von unterwegs
 
-Die App spricht nur HTTP und ist für das Heimnetz gedacht. **Nie direkt ins Internet freigeben** (keine
-Portweiterleitung).
+**Nie direkt ins Internet freigeben** (keine Portweiterleitung).
 
-- **Tailscale** (empfohlen): Tailscale im Container oder als Subnet-Router im Netz; die Tailscale-Adressen
-  (`100.64.0.0/10`) sind erlaubt. Mit `tailscale serve 8000` gibt es HTTPS, dann `secure_cookie: true`.
-- **Vorhandener Reverse Proxy** (Nginx Proxy Manager, Traefik): Ziel `http://<IP>:8000`, HTTPS am Proxy,
-  `secure_cookie: true`, `public_url` anpassen. Die App sieht dann nur die Adresse des Proxys, ihr Netzfilter schützt
-  also nicht mehr: Zugriffsbeschränkung im Proxy einstellen. `allowed_networks` kann auf dessen Adresse
-  eingeschränkt werden.
+- **Tailscale** (empfohlen): Tailscale-Adresse oder -Name in `/etc/momentum/tls/extra-names` eintragen (eine Zeile
+  je Eintrag, den Namen auch in `allowed_hosts`), dann `momentum renew-cert` und `systemctl restart momentum-web`.
+- **Vorhandener Reverse Proxy**: entweder Ziel `https://<IP>:8443` mit dem CA-Zertifikat, oder `tls: false` mit
+  `port: 8000`, `redirect_port: 0`, `secure_cookie: true` (dann ist die Strecke Proxy–Container unverschlüsselt).
+  `public_url` und `allowed_hosts` anpassen. Die App sieht nur die Adresse des Proxys: Zugriffsbeschränkung und
+  Fehlversuchs-Bremse gehören dann in den Proxy.
 
 ## Update und Deinstallation
 
 ```bash
-pct exec <ID> -- update                 # App und sc aktualisieren, Einstellungen und Daten bleiben
+pct exec <ID> -- update                 # neuestes signiertes Release und sc, Einstellungen und Daten bleiben
 pct stop <ID> && pct destroy <ID>       # Deinstallation
 ```
 
@@ -110,6 +142,6 @@ Alle Tests laufen gegen `tests/fake_sc.py`, nie gegen ein echtes Konto. So läss
 (Login bei Scalable: `touch /tmp/fake/confirmed`):
 
 ```bash
-mkdir -p /tmp/fake && echo 'password123' | momentum set-password
+mkdir -p /tmp/fake && echo 'password123' | momentum set-password   # HTTPS auf :8443 mit eigener CA
 MOMENTUM_SC=$PWD/tests/fake_sc.py FAKE_SC_DIR=/tmp/fake momentum serve
 ```

@@ -1,5 +1,76 @@
 #!/usr/bin/env bash
-# Updates the app and `sc`; configuration and data stay.
+# Installs or updates the Momentum-Bot from a signed release (`update` in the container, as root).
+# A release is only unpacked after GitHub's build provenance proves it comes from this repository's release workflow
+# on main, and every file must match its signed SHA-256 list. VERSION=0.2.0 update: that release, also an older one.
 set -euo pipefail
-script=$(curl -fsSL "https://raw.githubusercontent.com/${MOMENTUM_REPO:-waldonso2/scaleable-mcp-cli}/${MOMENTUM_REF:-main}/install/setup.sh")
-exec bash -c "$script"
+
+REPO="${MOMENTUM_REPO:-waldonso2/scaleable-mcp-cli}"
+BASE="${MOMENTUM_BASE:-/opt/momentum}"
+
+die() { echo "Fehler: $*" >&2; exit 1; }
+# A PEP 440 version and nothing else reaches a URL or a path.
+valid_version() { [[ "$1" =~ ^[0-9]+(\.[0-9]+){1,3}((a|b|rc)[0-9]+)?$ ]]; }
+latest_release() {
+  local url
+  url=$(curl -fsS --retry 3 --proto '=https' -o /dev/null -w '%{redirect_url}' "https://github.com/$REPO/releases/latest")
+  url="${url#"https://github.com/$REPO/releases/tag/v"}"
+  valid_version "$url" || die "GitHub nennt kein gültiges Release."
+  printf '%s\n' "$url"
+}
+# fetch_release <version> <new dir> <python> <provenance.py>: verified tree in <dir>/app, else failure.
+fetch_release() {
+  local version="$1" dir="$2" python="$3" verifier="$4" name="momentum-$1.tar.gz" file
+  (umask 077 && mkdir -p "$dir/app") || return 1
+  for file in SHA256SUMS "$name"; do
+    curl -fsSL --retry 3 --proto '=https' -o "$dir/$file" \
+      "https://github.com/$REPO/releases/download/v$version/$file" || return 1
+  done
+  XDG_CACHE_HOME="$dir" XDG_DATA_HOME="$dir" "$python" -I "$verifier" "$dir/SHA256SUMS" "$dir/$name" || return 1
+  tar -xzf "$dir/$name" -C "$dir/app" --strip-components=1 --no-same-owner || return 1
+  (cd "$dir/app" && sha256sum --quiet --strict -c ../SHA256SUMS) || return 1
+  diff <(cd "$dir/app" && find . -type f | LC_ALL=C sort) <(cut -c67- "$dir/SHA256SUMS" | LC_ALL=C sort) >/dev/null ||
+    { echo "Das Archiv enthält Dateien, die SHA256SUMS nicht nennt." >&2; return 1; }
+}
+
+main() {
+  [ "$(id -u)" = 0 ] || die "Bitte als root ausführen."
+  exec 9>/run/momentum-update.lock
+  flock -n 9 || die "Es läuft schon ein Update."
+
+  local version installed python verifier
+  installed=$(cat "$BASE/current/VERSION" 2>/dev/null || true)
+  version="${VERSION:-$(latest_release)}"
+  valid_version "$version" || die "Keine gültige Version."
+  if [ -z "${VERSION:-}" ] && [ -n "$installed" ]; then
+    if [ "$version" = "$installed" ]; then
+      echo "Momentum-Bot $installed ist aktuell; prüfe die Scalable CLI ..."
+      MOMENTUM_SC_ONLY=1 exec bash "$BASE/current/src/install/setup.sh"
+    fi
+    [ "$(printf '%s\n%s\n' "$installed" "$version" | sort -V | tail -n1)" = "$version" ] ||
+      die "Nicht automatisch zurück von $installed auf $version (mit Absicht: VERSION=$version update)."
+  fi
+
+  work=$(mktemp -d)
+  trap 'rm -rf "$work"' EXIT
+  python="$BASE/current/verify/bin/python"
+  verifier="$BASE/current/src/src/momentum/provenance.py"
+  if [ ! -x "$python" ] || [ ! -f "$verifier" ]; then
+    # First installation: the verifier from main (the one thing trusted from a branch), never from the release itself.
+    apt-get update -qq
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3 python3-venv curl ca-certificates >/dev/null
+    local raw="https://raw.githubusercontent.com/$REPO/main"
+    curl -fsSL --proto '=https' -o "$work/provenance.py" "$raw/src/momentum/provenance.py"
+    curl -fsSL --proto '=https' -o "$work/requirements-verify.txt" "$raw/requirements-verify.txt"
+    python3 -m venv "$work/verify"
+    "$work/verify/bin/pip" install -q --require-hashes --only-binary :all: -r "$work/requirements-verify.txt"
+    python="$work/verify/bin/python"
+    verifier="$work/provenance.py"
+  fi
+  fetch_release "$version" "$work/release" "$python" "$verifier" ||
+    die "Release $version nicht verifiziert - nichts wurde geändert."
+  MOMENTUM_SRC="$work/release/app" bash "$work/release/app/install/setup.sh"
+}
+
+if [[ "${BASH_SOURCE[0]:-$0}" == "$0" ]]; then
+  main "$@"
+fi

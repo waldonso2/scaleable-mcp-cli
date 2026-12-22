@@ -1,8 +1,16 @@
 #!/usr/bin/env bash
-# A command of the app as the service user: momentum set-password | plan | notify-test | discover
+# A command of the app as the services run it: momentum set-password | plan | notify-test | discover | backup | restore
+# The service key is handed over on file descriptor 3 - never in a file, the environment or a process list.
 set -euo pipefail
 app=/opt/momentum/current/venv/bin/momentum
-# set-password writes config.json, which only root may change.
-[ "${1:-}" = set-password ] && exec env MOMENTUM_CONFIG=/etc/momentum/config.json "$app" "$@"
-exec runuser -u momentum -- env MOMENTUM_CONFIG=/etc/momentum/config.json MOMENTUM_DATA=/var/lib/momentum \
-  MOMENTUM_SC=/usr/local/bin/sc "$app" "$@"
+export MOMENTUM_CONFIG=/etc/momentum/config.json MOMENTUM_DATA=/var/lib/momentum \
+  MOMENTUM_RUNTIME=/run/momentum MOMENTUM_SC=/usr/local/bin/sc
+# The certificate belongs to root.
+[ "${1:-}" = renew-cert ] && exec "$app" "$@"
+install -d -m 0700 -o momentum -g momentum "$MOMENTUM_RUNTIME"
+as_service=(setpriv --reuid momentum --regid momentum --init-groups env "HOME=$MOMENTUM_DATA" MOMENTUM_KEY_FD=3)
+cd /
+if [ -f /etc/momentum/key.cred ]; then
+  exec "${as_service[@]}" "$app" "$@" 3< <(systemd-creds decrypt --name=momentum-key /etc/momentum/key.cred -)
+fi
+exec "${as_service[@]}" "$app" "$@" 3</etc/momentum/key

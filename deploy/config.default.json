@@ -1,0 +1,26 @@
+{
+  "start_capital_eur": 5000,
+  "top_n": 20,
+  "lookback_days": 182,
+  "max_weight": 0.13,
+  "min_trade_eur": 25,
+  "notify_url": "",
+  "public_url": "",
+  "read_only": false,
+  "bind": "0.0.0.0",
+  "port": 8443,
+  "allowed_networks": [
+    "127.0.0.0/8",
+    "::1/128",
+    "10.0.0.0/8",
+    "172.16.0.0/12",
+    "192.168.0.0/16",
+    "100.64.0.0/10",
+    "fc00::/7",
+    "fe80::/10"
+  ],
+  "secure_cookie": false,
+  "redirect_port": 8000,
+  "tls": true,
+  "allowed_hosts": []
+}

@@ -1,0 +1,32 @@
+[Unit]
+Description=Momentum-Bot Zertifikat (neue Adresse oder läuft ab)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+# Root: it writes /etc/momentum/tls and restarts the web app when the certificate changed.
+Type=oneshot
+ExecStart=/bin/sh -c 'old=$$(sha256sum /etc/momentum/tls/cert.pem); /usr/local/bin/momentum renew-cert; [ "$$old" = "$$(sha256sum /etc/momentum/tls/cert.pem)" ] || systemctl try-restart momentum-web.service'
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallErrorNumber=EPERM
+RemoveIPC=yes
+ProtectProc=invisible
+CapabilityBoundingSet=
+SystemCallFilter=@system-service
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+ReadWritePaths=/etc/momentum/tls

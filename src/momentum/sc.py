@@ -2,20 +2,30 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import re
+import shutil
 import subprocess
+import tempfile
 import threading
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
 from typing import Any
 
-from . import config, store
+from . import config, crypto, sandbox, store
 
 TIMEOUT = 120.0
 LOGIN_PROMPT_TIMEOUT = 30.0
 MIN_PAUSE = 90  # seconds without any call after RATE_LIMITED
 RELOGIN = {"no_session", "refresh_relogin_required"}
+MAX_SESSION_FILE = 1024 * 1024
+# Paths `sc` may use besides the system, its own directory and its temporary home (tests add their fake here).
+SANDBOX_READ: list[str] = []
+SANDBOX_WRITE: list[str] = []
 
 
 class ScError(Exception):
@@ -28,15 +38,69 @@ def binary() -> str:
     return os.environ.get("MOMENTUM_SC", "sc")
 
 
-def environment() -> dict[str, str]:
-    """`sc` keeps its session below the data directory, in files (there is no keyring in a container)."""
-    home = config.data_dir() / "sc"
+def environment(home: Path) -> dict[str, str]:
+    """Only what `sc` needs: no credential paths and no setting of the app."""
+    keep = {k: v for k, v in os.environ.items() if k in ("PATH", "LANG", "LC_ALL", "TZ") or k.startswith("FAKE_SC")}
+    return keep | {"HOME": str(home), "XDG_CONFIG_HOME": str(home), "TMPDIR": str(home), "NO_COLOR": "1"}
+
+
+def command_line(home: Path, args: list[str]) -> list[str]:
+    program = shutil.which(binary()) or binary()
+    if not os.access(program, os.X_OK):
+        raise FileNotFoundError(program)
+    return sandbox.command(program, args, read=[str(Path(program).resolve().parent), *SANDBOX_READ],
+                           write=[str(home), *SANDBOX_WRITE])
+
+
+def _unpack(home: Path) -> None:
+    """The stored session files into the temporary home of `sc`, which keeps its session in files."""
+    stored = config.data_dir() / "session.enc"
+    if stored.exists():
+        files = json.loads(crypto.unseal(crypto.data_key(), stored.read_bytes(), "session"))
+        for name, content in files.items():
+            path = home / name
+            path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            path.write_bytes(base64.b64decode(content))
+            path.chmod(0o600)
     cfg = home / "scalable-cli" / "config.toml"
     if not cfg.exists():
         cfg.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         cfg.write_text('[auth]\nsession_backend = "file"\nsigning_key_backend = "file"\n', encoding="utf-8")
-    keep = {k: v for k, v in os.environ.items() if k in ("PATH", "LANG", "LC_ALL", "TZ") or k.startswith("FAKE_SC")}
-    return keep | {"HOME": str(home), "XDG_CONFIG_HOME": str(home), "NO_COLOR": "1"}
+
+
+def _pack(home: Path) -> None:
+    files = {str(p.relative_to(home)): base64.b64encode(p.read_bytes()).decode() for p in home.rglob("*")
+             if p.is_file() and not p.is_symlink() and p.stat().st_size <= MAX_SESSION_FILE}
+    blob = crypto.seal(crypto.data_key(), json.dumps(files).encode(), "session")
+    crypto.write_atomic(config.data_dir() / "session.enc", blob)
+
+
+def _home() -> Path:
+    return Path(tempfile.mkdtemp(prefix="momentum-sc-"))  # in the service's private /tmp
+
+
+def _keep(home: Path) -> None:
+    """Save the session after a call. A failure here must never replace the call's result: an order that was just
+    sent would look as if it had not been."""
+    try:
+        _pack(home)
+    except (OSError, crypto.Locked, crypto.KeyMissing) as error:
+        store.log("sc", "Sitzung speichern", f"fehlgeschlagen - bitte neu anmelden: {error}")
+
+
+@contextmanager
+def session_home() -> Iterator[Path]:
+    """One `sc` call at a time: decrypt, run, encrypt again (tokens rotate), remove the readable copy."""
+    with store.locked("sc"):
+        home = _home()
+        try:
+            _unpack(home)
+            try:
+                yield home
+            finally:
+                _keep(home)
+        finally:
+            shutil.rmtree(home, ignore_errors=True)
 
 
 def pause_left() -> int:
@@ -57,12 +121,15 @@ def run(*args: str) -> dict[str, Any]:
         raise ScError("paused", f"Scalable hat das Abfragelimit gemeldet - bitte noch {left} s warten.")
     command = " ".join(["sc", *args])
     try:
-        done = subprocess.run([binary(), *args, "--json"], capture_output=True, text=True, env=environment(),
-                              timeout=TIMEOUT)
+        with session_home() as home:
+            done = subprocess.run(command_line(home, [*args, "--json"]), capture_output=True, text=True,
+                                  env=environment(home), timeout=TIMEOUT, cwd=home)
+    except crypto.Locked as error:
+        raise ScError("locked", str(error)) from None
     except subprocess.TimeoutExpired:
         store.log("sc", command, "Timeout")
         raise ScError("timeout", "Keine Antwort der Scalable CLI (Timeout).") from None
-    except OSError as error:
+    except (FileNotFoundError, PermissionError) as error:  # before anything ran; other errors stay "unclear"
         store.log("sc", command, f"nicht ausführbar: {error}")
         raise ScError("not_installed", "Die Scalable CLI (sc) ist nicht installiert.") from None
     try:
@@ -109,24 +176,40 @@ class Login:
         self.process: subprocess.Popen[str] | None = None
         self.lines: list[str] = []
         self.mutex = threading.Lock()
+        self.stored = threading.Event()  # the new session is saved (or the login failed)
 
     def start(self, read_only: bool) -> None:
+        crypto.data_key()  # locked: fail before anything starts
         with self.mutex:
             self._stop()
             self.lines = []
-            args = [binary(), "login", *(["--local-read-only"] if read_only else [])]
-            process = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                                       env=environment())
+            self.stored.clear()
+            args = ["login", *(["--local-read-only"] if read_only else [])]
+            home = _home()
+            try:
+                _unpack(home)
+                process = subprocess.Popen(command_line(home, args), stdout=subprocess.PIPE,
+                                           stderr=subprocess.STDOUT, text=True, env=environment(home), cwd=home)
+            except BaseException:
+                shutil.rmtree(home, ignore_errors=True)
+                raise
             self.process = process
-        store.log("Anmeldung", " ".join(["sc", *args[1:]]), "gestartet")
-        seen = threading.Event()
+        store.log("Anmeldung", " ".join(["sc", *args]), "gestartet")
+        seen, stored = threading.Event(), self.stored
 
         def read() -> None:
-            for line in process.stdout or []:
-                self.lines.append(line.rstrip("\n"))
-                if self.prompt():
-                    seen.set()
-            seen.set()
+            try:
+                for line in process.stdout or []:
+                    self.lines.append(line.rstrip("\n"))
+                    if self.prompt():
+                        seen.set()
+                if process.wait() == 0:
+                    with store.locked("sc"):
+                        _keep(home)
+            finally:
+                shutil.rmtree(home, ignore_errors=True)
+                stored.set()
+                seen.set()
 
         threading.Thread(target=read, daemon=True).start()
         seen.wait(LOGIN_PROMPT_TIMEOUT)
@@ -142,7 +225,7 @@ class Login:
         if self.process is None:
             return "none"
         code = self.process.poll()
-        if code is None:
+        if code is None or not self.stored.is_set():
             return "waiting"
         return "done" if code == 0 else "failed"
 

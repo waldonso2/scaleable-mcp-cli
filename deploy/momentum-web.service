@@ -8,13 +8,46 @@ ExecStart=/opt/momentum/current/venv/bin/momentum serve
 Restart=on-failure
 RestartSec=5
 User=momentum
+Group=momentum
 Environment=MOMENTUM_CONFIG=/etc/momentum/config.json MOMENTUM_DATA=/var/lib/momentum MOMENTUM_SC=/usr/local/bin/sc
+Environment=MOMENTUM_RUNTIME=/run/momentum
+# Shared by web app and timer, in RAM until the next restart: the unlocked passphrase key.
+RuntimeDirectory=momentum
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+# The key itself comes from the drop-in 10-key.conf that install/setup.sh writes.
+UMask=0077
+# The TLS files stay root-only; systemd hands them over.
+LoadCredential=tls.crt:/etc/momentum/tls/cert.pem
+LoadCredential=tls.key:/etc/momentum/tls/key.pem
+LoadCredential=tls.ca:/etc/momentum/tls/ca.pem
+Environment=MOMENTUM_TLS_CERT=%d/tls.crt MOMENTUM_TLS_KEY=%d/tls.key MOMENTUM_TLS_CA=%d/tls.ca
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallErrorNumber=EPERM
+RemoveIPC=yes
+ProtectProc=invisible
+CapabilityBoundingSet=
+# @sandbox: Landlock, which fences in the Scalable CLI.
+SystemCallFilter=@system-service
+SystemCallFilter=@sandbox
+DevicePolicy=closed
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 ReadWritePaths=/var/lib/momentum
-UMask=0077
 
 [Install]
 WantedBy=multi-user.target

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import socket
+import sys
 import threading
 import time
 from collections.abc import Iterator
@@ -19,7 +20,7 @@ from momentum.web import create_app
 
 # Every page a user reaches: the browser test (axe, CSP, phone width) and the performance report open each one.
 # "{order}" is replaced by the key of an open preview.
-PAGES = ["/", "/scalable", "/plan", "/order/{order}", "/depot", "/protokoll"]
+PAGES = ["/", "/scalable", "/plan", "/order/{order}", "/depot", "/protokoll", "/sicherheit"]
 PHONE = {"width": 375, "height": 740}
 DESKTOP = {"width": 1280, "height": 900}
 PASSWORD = "test-password-1"
@@ -57,8 +58,11 @@ def build_world(root: Path) -> Fake:
     os.environ["MOMENTUM_CONFIG"] = str(root / "config.json")
     os.environ["MOMENTUM_SC"] = str(FAKE_SC)
     os.environ["FAKE_SC_DIR"] = str(fake)
-    Path(os.environ["MOMENTUM_CONFIG"]).write_text(json.dumps({"top_n": 4, "max_weight": 0.4}))
-    config.set_password(PASSWORD)
+    Path(os.environ["MOMENTUM_CONFIG"]).write_text(json.dumps({"top_n": 4, "max_weight": 0.4, "tls": False}))
+    store.set_password(PASSWORD)
+    # The sandbox stays on; the fake CLI additionally needs its interpreter and its control directory.
+    sc.SANDBOX_READ[:] = [str(Path(__file__).parents[1]), sys.prefix, sys.base_prefix]
+    sc.SANDBOX_WRITE[:] = [str(fake)]
     search = {name.split()[0]: [{"isin": ISINS[t], "name": name, "security_type": "STOCK"}]
               for t, name in TICKERS.items()}
     search = {name: search[name.split()[0]] for name in TICKERS.values()}
@@ -88,7 +92,7 @@ class Browser:
 
     def __init__(self) -> None:
         self.app = create_app()
-        self.client = TestClient(self.app, client=("192.168.1.20", 50000))
+        self.client = TestClient(self.app, base_url="http://localhost", client=("192.168.1.20", 50000))
         response = self.client.post("/anmelden-app", data={"password": PASSWORD}, follow_redirects=False)
         assert response.status_code == 303
         self.csrf = self.client.get("/").text.split('name="csrf" value="')[1].split('"')[0]
