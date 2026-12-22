@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.2
+
+- Proxmox: Die Infobox des Containers zeigt Adresse, IP und Port der Web-App (eigene Notizen bleiben unangetastet).
+- Die Konsole des Containers zeigt über der Anmeldung immer die aktuelle Adresse.
+- Bestehende Installationen: `update` für die Konsole, den Installationsbefehl erneut mit derselben Container-ID für
+  die Infobox.
+
 ## 0.2.1
 
 Rebalancing ausgebaut.
