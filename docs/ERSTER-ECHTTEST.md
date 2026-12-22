@@ -22,7 +22,7 @@ Ziel: prüfen, was nur mit deinem Konto prüfbar ist. **Bis Schritt 6 wird nicht
 - [ ] Jede ISIN in der Auswahl gehört zur richtigen Firma; „nicht eindeutig“ von Hand setzen.
 
 ## 5. Vorschauen (immer **Verwerfen**)
-- [ ] Kauf-Vorschau: Stückzahl ist ganz und passt zum Betrag (Bruchstück-Kauf nur per Vorschau prüfen).
+- [ ] Kauf-Vorschau: Stückzahl wie in der Orderliste, der Betrag passt zum geschätzten.
 - [ ] Kosten, Hinweise und Warnungen sind vollständig; ISIN und Name stimmen.
 - [ ] Teure Aktie: Meldung „below one share“ statt Vorschau.
 - [ ] *Status* → Zugriffsstufe: „Order-Befehle wurden angenommen“. Bei Stufe „Nur lesen“ sollte „verweigert“
@@ -34,4 +34,4 @@ Ziel: prüfen, was nur mit deinem Konto prüfbar ist. **Bis Schritt 6 wird nicht
 - [ ] Die kleinste Kauf-Order wählen, US-Börse offen, Vorschau lesen, bestätigen.
 - [ ] In der Scalable-App: genau **eine** Order, richtige Aktie, richtige Stückzahl.
 - [ ] App: Meldung „übermittelt“, Eintrag im *Protokoll*; nach Ausführung und „Mit Depot abgleichen“ steht die
-      Aktie unter „Vom Bot verwaltet“.
+      Aktie unter „Vom Bot verwaltet“, *Plan* zeigt „ausgeführt“ und *Einstellungen* das verringerte Guthaben.

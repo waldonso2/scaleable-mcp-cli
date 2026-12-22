@@ -62,7 +62,33 @@ if args[0] == "whoami":
 
 holdings_file = ctl / "holdings.json"
 held = json.loads(holdings_file.read_text()) if holdings_file.exists() else []
+def price(isin):
+    path = ctl / "prices.json"
+    return json.loads(path.read_text()).get(isin) if path.exists() else PRICE
+
+
+if args[0] == "quotes":
+    items = []
+    for isin in option("--isin").split(","):
+        value = price(isin)
+        items.append({"isin": isin, "status": "ok" if value else "quote_unavailable",
+                      "quote": {"ask_price": str(value), "currency": "EUR"} if value else None})
+    answer({"items": items})
 command = args[1]
+orders_file = ctl / "orders.json"
+placed = json.loads(orders_file.read_text()) if orders_file.exists() else {}
+if command == "transaction":
+    order = placed.get(option("--transaction-id"))
+    if order is None:
+        fail("not_found", "transaction not found")
+    words = [w for w in mode if w.startswith("status=")]
+    status = words[0].split("=")[1] if words else "FILLED"
+    filled = 0 if status in ("CANCELLED", "REQUESTED") else float(order["shares"])
+    wrapped({"id": option("--transaction-id"), "security_trade": {
+        "status": status, "number_of_shares": {"filled": filled, "total": order["shares"]},
+        "total_amount": filled * order["price"]}})
+if command == "transactions":
+    wrapped({"items": []})
 if command == "holdings":
     wrapped({"count": len(held), "items": held, "crypto_items": []})
 if command == "search":
@@ -74,7 +100,7 @@ side, isin = args[2], option("--isin")
 if "forbidden" in mode:
     fail("backend_http_error", "GraphQL HTTP error 403: trading is not permitted for this client", 30)
 size = {"amount": option("--amount"), "shares": option("--shares")}
-shares = size["shares"] or str(math.floor(float(size["amount"]) / PRICE))
+shares = size["shares"] or str(math.floor(float(size["amount"]) / price(isin)))
 if shares == "0":
     fail("order_size_below_one_share", "ORDER_SIZE_BELOW_ONE_SHARE: amount is below one share")
 state_file = cfg / "confirmations.json"
@@ -116,8 +142,11 @@ if position is None:
     position = {"isin": isin, "name": isin, "quantity": 0, "valuation": 0, "pending_quantity": 0}
     held.append(position)
 position["quantity"] += float(shares) if side == "buy" else -float(shares)
-position["valuation"] = position["quantity"] * PRICE
+position["valuation"] = position["quantity"] * price(isin)
 holdings_file.write_text(json.dumps([h for h in held if h["quantity"] > 0]))
-submitted = {} if "no_submit_flag" in mode else {"submitted": True, "order_id": "order-1"}
+order_id = f"order-{len(placed) + 1}"
+placed[order_id] = {"shares": shares, "price": price(isin)}
+orders_file.write_text(json.dumps(placed))
+submitted = {} if "no_submit_flag" in mode else {"submitted": True, "order_id": order_id}
 wrapped({"intent": {"side": side, "isin": isin}, "order_submission": submitted},
         confirmation={"id": confirm, "consumed": True})

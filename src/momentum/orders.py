@@ -8,8 +8,8 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
+from . import config, ledger, sc, store
 from . import plan as planning
-from . import sc, store
 
 TTL = 15 * 60
 # Errors of `sc` that mean for certain that nothing was submitted; anything else after --confirm is unclear.
@@ -41,8 +41,8 @@ class Preview:
 
 
 def arguments(order: dict[str, Any]) -> list[str]:
-    size = ["--amount", order["amount"]] if order["side"] == "buy" else ["--shares", order["shares"]]
-    return ["broker", "trade", order["side"], "--isin", order["isin"], *size, "--order-type", "market"]
+    return ["broker", "trade", order["side"], "--isin", order["isin"], "--shares", order["shares"],
+            "--order-type", "market"]
 
 
 def find(isin: str, side: str) -> dict[str, Any]:
@@ -70,7 +70,7 @@ def _note_access(error: sc.ScError | None) -> None:
 
 def preview(session: str, order: dict[str, Any], previews: dict[str, Preview]) -> str:
     """Phase 1 of `sc broker trade`; returns the key of the stored preview."""
-    if order["isin"] in planning.blocked_orders(store.load_state()):
+    if order["isin"] in ledger.blocked_orders(store.load_state()):
         raise OrderError("Für diese Aktie wurde schon eine Order gesendet oder ihr Ergebnis ist unklar.")
     args = arguments(order)
     try:
@@ -128,7 +128,7 @@ def confirm(session: str, key: str, acknowledged: bool, previews: dict[str, Prev
             return _finish(found, args, "unclear", "Antwort ohne Bestätigung der Übermittlung")
         _note_access(None)
         order_id = str(submission.get("order_id") or "")
-        return _finish(found, args, "sent", f"Order-ID {order_id}")
+        return _finish(found, args, "sent", f"Order-ID {order_id}", order_id)
 
 
 def _register(order: dict[str, Any], shares: str) -> None:
@@ -145,8 +145,10 @@ def _register(order: dict[str, Any], shares: str) -> None:
 def _block(order: dict[str, Any], shares: str, held: dict[str, Any] | None) -> None:
     isin = order["isin"]
     state = store.load_state()
-    if isin in planning.blocked_orders(state):
+    if isin in ledger.blocked_orders(state):
         raise OrderError("Für diese Aktie wurde schon eine Order gesendet oder ihr Ergebnis ist unklar.")
+    # Fix the bot's cash before its first position appears: from then on a missing value would mean none.
+    state["cash"] = str(ledger.cash(state, config.load()))
     entry = state["managed"].get(isin)
     if order["side"] == "sell":
         if entry is None or planning.bot_quantity(entry, held) < Decimal(shares):
@@ -154,17 +156,13 @@ def _block(order: dict[str, Any], shares: str, held: dict[str, Any] | None) -> N
     elif entry is None:
         state["managed"][isin] = {"ticker": order["ticker"], "name": order["name"], "shares": "0",
                                   "foreign": str(held["qty"] if held else 0)}
+    ordered = Decimal(str(order.get("shares") or 0))
+    eur = float(order.get("eur") or 0) * float(Decimal(shares) / ordered) if ordered else 0.0
     state["blocked"][isin] = {"status": "unclear", "side": order["side"], "shares": shares, "name": order["name"],
+                              "eur": round(eur, 2), "booked": False,
                               "month": datetime.now().strftime("%Y-%m"),
                               "time": datetime.now().isoformat(timespec="minutes")}
     store.save_state(state)
-
-
-def _book(state: dict[str, Any], isin: str, side: str, shares: str) -> None:
-    entry = state["managed"].get(isin)
-    if entry is not None:
-        sign = 1 if side == "buy" else -1
-        entry["shares"] = str(max(Decimal(0), Decimal(entry["shares"]) + sign * Decimal(shares)))
 
 
 def _unblock(isin: str) -> None:
@@ -174,13 +172,11 @@ def _unblock(isin: str) -> None:
         store.save_state(state)
 
 
-def _finish(found: Preview, args: list[str], status: str, detail: str) -> str:
+def _finish(found: Preview, args: list[str], status: str, detail: str, order_id: str = "") -> str:
     isin = found.order["isin"]
     with store.locked():
         state = store.load_state()
-        state["blocked"][isin]["status"] = status
-        if status == "sent":
-            _book(state, isin, found.order["side"], found.shares)
+        state["blocked"][isin].update(status=status, order_id=order_id)  # booked only once it is executed
         state["last_execution"] = {"time": datetime.now().isoformat(timespec="minutes"), "status": status,
                                    "side": found.order["side"], "name": found.order["name"]}
         store.save_state(state)
@@ -189,17 +185,19 @@ def _finish(found: Preview, args: list[str], status: str, detail: str) -> str:
 
 
 def acknowledge(isin: str, executed: bool | None) -> None:
-    """The user looked into the Scalable app: unblock, and count the shares of an unclear order if it went through."""
+    """The user looked into the Scalable app: unblock, and book an open order if it went through."""
+    cfg = config.load()
     with store.locked():
         state = store.load_state()
         entry = state["blocked"].get(isin)
         if entry is None:
             return
-        if entry["status"] == "unclear":
+        if ledger.is_open(entry):
             if executed is None:
                 raise OrderError("Bitte angeben, ob die Order in der Scalable-App ausgeführt wurde.")
             if executed:
-                _book(state, isin, entry["side"], entry["shares"])
+                shares = Decimal(entry["shares"])
+                ledger.book(state, cfg, isin, entry["side"], shares, ledger.estimate(entry, shares))
         del state["blocked"][isin]
         store.save_state(state)
     store.log("Order freigegeben", isin, {True: "war ausgeführt", False: "war nicht ausgeführt", None: "-"}[executed])

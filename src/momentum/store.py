@@ -45,6 +45,24 @@ def save_state(state: dict[str, Any]) -> None:
     _write("state", state)
 
 
+def load_settings() -> dict[str, Any]:
+    """What was changed on the page Einstellungen (config.json belongs to root)."""
+    return _read("settings") or {}
+
+
+def save_settings(value: dict[str, Any]) -> None:
+    _write("settings", value)
+
+
+def load_backtest() -> dict[str, Any] | None:
+    found: dict[str, Any] | None = _read("backtest")
+    return found
+
+
+def save_backtest(value: dict[str, Any]) -> None:
+    _write("backtest", value)
+
+
 def load_plan() -> dict[str, Any] | None:
     plan: dict[str, Any] | None = _read("plan")
     return plan

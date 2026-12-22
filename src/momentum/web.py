@@ -12,6 +12,7 @@ import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs
@@ -22,7 +23,7 @@ from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import config, crypto, guard, orders, plan, sandbox, sc, store, strategy, tls
+from . import backtest, config, crypto, guard, ledger, orders, plan, sandbox, sc, store, strategy, tls
 
 HERE = Path(__file__).parent
 CSP = ("default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; font-src 'self'; "
@@ -39,6 +40,20 @@ HEADERS = {
 }
 COOKIE = "momentum_session"
 IDLE_SECONDS, SESSION_SECONDS = 30 * 60, 12 * 3600
+# Page Einstellungen: key -> (label, lowest, highest, shown as percent)
+NUMBERS: dict[str, tuple[str, float, float, bool]] = {
+    "top_n": ("Anzahl Aktien", 1, 50, False),
+    "sell_rank": ("Verkaufen erst ab Rang schlechter als", 1, 200, False),
+    "band": ("Toleranzband ums Zielgewicht (%)", 0, 100, True),
+    "max_weight": ("Höchstgewicht je Aktie (%)", 1, 100, True),
+    "min_trade_eur": ("Kleinste Order (€)", 0, 100000, False),
+    "lookback_days": ("Zeitraum für das Momentum (Tage)", 30, 730, False),
+    "skip_days": ("Davon die letzten Tage auslassen", 0, 90, False),
+    "order_fee_eur": ("Ordergebühr für den Backtest (€)", 0, 100, False),
+}
+INTEGERS = {"top_n", "sell_rank", "lookback_days", "skip_days"}
+FLAGS = {"trend_filter": "Trendfilter: keine Käufe, wenn der S&P 500 unter seinem 200-Tage-Schnitt liegt",
+         "fractional_sells": "Teilverkäufe in Bruchstücken (Käufe gehen nur in ganzen Stücken)"}
 REAUTH_SECONDS = 10 * 60  # older logins repeat the password before the Scalable login or the passphrase
 MAX_BODY = 4096
 
@@ -85,7 +100,7 @@ class Job:
                     work(self.note)
             except (sc.ScError, strategy.MarketError, crypto.Locked, OSError, ValueError, KeyError) as error:
                 self.message = str(error)
-                store.log("Plan", "Plan berechnen", f"fehlgeschlagen: {error}")
+                store.log("Plan", "Berechnung", f"fehlgeschlagen: {error}")
             finally:
                 self.running = False
 
@@ -95,6 +110,27 @@ class Job:
 
     def note(self, text: str) -> None:
         self.progress = text
+
+
+def _number(text: str, lowest: float, highest: float) -> float | None:
+    try:
+        value = float(text.strip().replace(",", "."))
+    except ValueError:
+        return None
+    return value if lowest <= value <= highest else None
+
+
+def parse_settings(form: dict[str, str]) -> dict[str, Any] | str:
+    """The checked values of the settings form, or what is wrong."""
+    out: dict[str, Any] = {key: form.get(key) == "ja" for key in FLAGS}
+    for key, (label, lowest, highest, percent) in NUMBERS.items():
+        value = _number(form.get(key, ""), lowest, highest)
+        if value is None or (key in INTEGERS and value != int(value)):
+            return f"{label}: bitte eine Zahl von {lowest:g} bis {highest:g}."
+        out[key] = int(value) if key in INTEGERS else value / 100 if percent else value
+    if out["sell_rank"] < out["top_n"]:
+        return "Der Verkaufsrang darf nicht kleiner als die Anzahl Aktien sein."
+    return out
 
 
 def _allowed(address: str, networks: list[str]) -> bool:
@@ -248,7 +284,7 @@ def create_app() -> FastAPI:  # noqa: C901 - one function holding the routes; ea
         session = current(request)
         state = store.load_state()
         return page(request, session, "status.html", title="Status", scalable=sc.session(), state=state,
-                    plan=store.load_plan(), blocked=plan.blocked_orders(state))
+                    plan=store.load_plan(), blocked=ledger.blocked_orders(state))
 
     @app.get("/scalable", response_class=HTMLResponse)
     def scalable_page(request: Request) -> HTMLResponse:
@@ -275,12 +311,12 @@ def create_app() -> FastAPI:  # noqa: C901 - one function holding the routes; ea
         session = current(request)
         state = store.load_state()
         return page(request, session, "plan.html", title="Plan", plan=store.load_plan(), job=job,
-                    blocked=plan.blocked_orders(state), fresh=plan.fresh(store.load_plan() or {}))
+                    blocked=ledger.blocked_orders(state), fresh=plan.fresh(store.load_plan() or {}))
 
     @app.post("/plan/neu")
     async def plan_new(request: Request) -> Response:
         session, _ = await writing(request)
-        cfg = config.load()
+        cfg = plan.params()
 
         def work(note: Callable[[str], None]) -> None:
             plan.compute(cfg, note)
@@ -294,7 +330,7 @@ def create_app() -> FastAPI:  # noqa: C901 - one function holding the routes; ea
     @app.post("/plan/abgleichen")
     async def plan_reconcile(request: Request) -> Response:
         session, _ = await writing(request)
-        cfg = config.load()
+        cfg = plan.params()
 
         def work(note: Callable[[str], None]) -> None:
             current_plan = store.load_plan()
@@ -388,6 +424,69 @@ def create_app() -> FastAPI:  # noqa: C901 - one function holding the routes; ea
         except orders.OrderError as error:
             session.say(str(error), True)
         return back("/plan")
+
+    def outdate_plan() -> None:
+        """The order list no longer fits: it must be computed or compared again."""
+        previews.clear()
+        current_plan = store.load_plan()
+        if current_plan:
+            store.save_plan(current_plan | {"orders": None, "reconciled": None})
+
+    @app.get("/einstellungen", response_class=HTMLResponse)
+    def settings_page(request: Request) -> HTMLResponse:
+        session = current(request)
+        cfg = plan.params()
+        fields = [(key, label, cfg[key] * 100 if percent else cfg[key])
+                  for key, (label, _, _, percent) in NUMBERS.items()]
+        state = store.load_state()
+        return page(request, session, "settings.html", title="Einstellungen", fields=fields, flags=FLAGS, cfg=cfg,
+                    cash=float(ledger.cash(state, cfg)))
+
+    @app.post("/einstellungen")
+    async def settings_save(request: Request) -> Response:
+        session, form = await writing(request)
+        values = parse_settings(form)
+        if isinstance(values, str):
+            session.say(values, True)
+        elif job.running:
+            session.say("Erst die laufende Berechnung abwarten.", True)
+        else:
+            store.save_settings(values)
+            outdate_plan()
+            store.log("Einstellungen", "gespeichert", json.dumps(values))
+            session.say("Gespeichert. Für eine neue Auswahl den Plan neu berechnen.")
+        return back("/einstellungen")
+
+    @app.post("/einstellungen/kapital")
+    async def capital(request: Request) -> Response:
+        session, form = await writing(request)
+        amount = _number(form.get("amount", ""), -10_000_000, 10_000_000)
+        if not amount:
+            session.say("Bitte einen Betrag eingeben, zum Beispiel 500 oder -250.", True)
+        elif job.running:
+            session.say("Erst die laufende Berechnung abwarten.", True)
+        else:
+            ledger.add_capital(plan.params(), Decimal(str(round(amount, 2))))
+            outdate_plan()
+            session.say("Vermerkt. Jetzt unter Plan „Mit Depot abgleichen“.")
+        return back("/einstellungen")
+
+    @app.get("/backtest", response_class=HTMLResponse)
+    def backtest_page(request: Request) -> HTMLResponse:
+        session = current(request)
+        return page(request, session, "backtest.html", title="Backtest", result=store.load_backtest(), job=job)
+
+    @app.post("/backtest")
+    async def backtest_run(request: Request) -> Response:
+        session, _ = await writing(request)
+        cfg = plan.params()
+
+        def work(note: Callable[[str], None]) -> None:
+            store.save_backtest(backtest.run(cfg, note))
+
+        if not job.start(work):
+            session.say("Es läuft schon eine Berechnung.", True)
+        return back("/backtest")
 
     @app.get("/depot", response_class=HTMLResponse)
     def depot(request: Request) -> HTMLResponse:

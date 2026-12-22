@@ -1,6 +1,6 @@
 # Momentum-Bot für Scalable Capital (Proxmox)
 
-Eine kleine Web-App im eigenen Netz: Sie bestimmt monatlich die 20 stärksten Aktien des S&P 500 (6 Monate),
+Eine kleine Web-App im eigenen Netz: Sie bestimmt monatlich die stärksten Aktien des S&P 500 (Standard: 20 Stück, 6 Monate),
 gewichtet sie nach Stärke (max. 13 % je Aktie) und macht daraus eine Orderliste für dein Scalable-Depot. **Jede
 Order siehst du einzeln als Vorschau und bestätigst sie selbst.** Gehandelt wird nur über die offizielle
 [Scalable CLI](https://github.com/ScalableCapital/scalable-cli) (`sc`).
@@ -53,18 +53,26 @@ Wer ganz sicher gehen will, setzt vorher `"read_only": true` (siehe *Einstellung
 
 Gut zu wissen:
 
-- **Nur ganze Stücke.** `sc` rechnet „Kauf für X €“ in ganze Aktien um (abgerundet). Kostet eine Aktie mehr als ihr
-  Zielbetrag, wird sie nicht gekauft; mit 5.000 € bleibt deshalb Geld übrig.
+- **Käufe nur in ganzen Stücken** - mehr kann `sc` nicht. Die App plant mit den Kursen aus Scalable, rundet so, dass
+  möglichst wenig Geld übrig bleibt, und nennt Aktien, von denen ein Stück mehr kostet als ihr Zielbetrag.
+  Teilverkäufe können auf Wunsch Bruchstücke nutzen.
 - **Fremde Bestände** (ETFs, selbst gekaufte Aktien) verkauft der Bot nie. Er verkauft höchstens so viele Stücke,
   wie er selbst gekauft hat. Grenzen davon stehen in [ENTSCHEIDUNGEN](docs/ENTSCHEIDUNGEN.md#eigentum).
-- **Kapital:** Im ersten Monat das Startkapital, danach der Wert der vom Bot gekauften Aktien. Führst du im ersten
-  Monat nur einen Teil aus, rechnet der zweite Monat mit diesem Teil.
+- **Kapital ist flexibel:** Start mit `start_capital_eur`; unter *Einstellungen* jederzeit einzahlen oder entnehmen.
+  Investiert wird der Wert der Bot-Positionen plus das Guthaben des Bots.
+- **Ausführung:** Eine gesendete Order zählt erst, wenn Scalable sie als ausgeführt meldet; „Mit Depot abgleichen“
+  prüft das. Offene Orders werden nicht noch einmal angeboten.
+- **Weniger Umschichten:** Eine Aktie bleibt, solange sie unter den besten 30 ist (`sell_rank`), und wird nicht
+  nachjustiert, solange sie höchstens 25 % vom Zielwert abweicht (`band`).
+- **Backtest:** Vor dem Ändern der Strategie dort die Varianten vergleichen. Er rechnet mit den heutigen
+  Index-Aktien und sieht deshalb besser aus als die Wirklichkeit.
 - Die Orderliste gilt nur am Tag des Depotabgleichs.
 
 ## Einstellungen
 
-`/etc/momentum/config.json` im Container, danach `systemctl restart momentum-web`. Befehle laufen im Container mit
-`momentum <befehl>` (als Dienstnutzer, mit dem Schlüssel).
+Strategie und Kapital: Seite *Einstellungen* in der App (verschlüsselt gespeichert, geht vor `config.json`). Alles
+Übrige: `/etc/momentum/config.json` im Container, danach `systemctl restart momentum-web`. Befehle laufen im Container
+mit `momentum <befehl>` (als Dienstnutzer, mit dem Schlüssel).
 
 | Schlüssel | Standard | Bedeutung |
 |---|---|---|
@@ -73,6 +81,12 @@ Gut zu wissen:
 | `lookback_days` | 182 | Zeitraum des Signals |
 | `max_weight` | 0.13 | Obergrenze je Aktie |
 | `min_trade_eur` | 25 | kleinere Anpassungen entfallen |
+| `sell_rank` | 30 | gehaltene Aktien bleiben bis zu diesem Rang |
+| `band` | 0.25 | Abweichung vom Zielwert, die nicht angefasst wird |
+| `skip_days` | 0 | die letzten Tage nicht mitrechnen (30 mit `lookback_days` 365: „12-1“) |
+| `trend_filter` | false | keine Käufe, wenn der S&P 500 unter seinem 200-Tage-Schnitt liegt |
+| `fractional_sells` | false | Teilverkäufe in Bruchstücken |
+| `order_fee_eur` | 0.99 | Ordergebühr im Backtest |
 | `notify_url` | leer | ntfy-Topic-URL oder Home-Assistant-Webhook (`…/api/webhook/<id>`) |
 | `public_url` | bei Installation gesetzt | Link in der Nachricht |
 | `read_only` | false | Nur-Lese-Modus ohne Order-Knöpfe (danach neu bei Scalable anmelden) |
