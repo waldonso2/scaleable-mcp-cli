@@ -44,8 +44,14 @@ def server(world: Fake):
     process.wait(10)
 
 
-def handshake(port: int, ca, maximum: ssl.TLSVersion | None = None) -> str | None:
+def client_context(ca) -> ssl.SSLContext:
     context = ssl.create_default_context(cafile=str(ca))
+    context.minimum_version = ssl.TLSVersion.TLSv1_2  # stated for CodeQL; 1.2 is what the server must refuse
+    return context
+
+
+def handshake(port: int, ca, maximum: ssl.TLSVersion | None = None) -> str | None:
+    context = client_context(ca)
     if maximum:
         context.maximum_version = maximum
     with socket.create_connection(("127.0.0.1", port), 5) as raw, context.wrap_socket(
@@ -58,7 +64,7 @@ def test_https_with_own_ca_tls13_only_and_redirect(server):
     assert handshake(port, ca) == "TLSv1.3"
     with pytest.raises((ssl.SSLError, OSError)):
         handshake(port, ca, ssl.TLSVersion.TLSv1_2)
-    context = ssl.create_default_context(cafile=str(ca))
+    context = client_context(ca)
     with urllib.request.urlopen(f"https://localhost:{port}/anmelden-app", context=context) as answer:
         assert answer.headers["strict-transport-security"]
         assert "server" not in answer.headers
