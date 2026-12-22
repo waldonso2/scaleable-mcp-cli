@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ title }} · Momentum-Bot</title>
+<link rel="icon" href="/static/icon.svg">
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/app.js" defer></script>
+</head>
+<body>
+<header><div class="wrap">
+<span class="brand">Momentum-Bot</span>
+{% if csrf %}
+<nav aria-label="Seiten"><a href="/">Status</a> <a href="/scalable">Anmelden</a> <a href="/plan">Plan</a>
+<a href="/depot">Depot</a> <a href="/protokoll">Protokoll</a></nav>
+<form method="post" action="/abmelden-app"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Abmelden</button></form>
+{% endif %}
+</div></header>
+<main class="wrap">
+<h1>{{ title }}</h1>
+{% if flash %}<p class="notice{% if flash_error %} bad{% endif %}" role="alert">{{ flash }}</p>{% endif %}
+{% if read_only %}<p class="notice">Nur-Lese-Modus: es gibt keine Order-Knöpfe.</p>{% endif %}
+{% block content %}{% endblock %}
+</main>
+<footer class="wrap"><p>Keine Anlageberatung. Jede Order liegt in deiner Verantwortung.</p></footer>
+</body>
+</html>

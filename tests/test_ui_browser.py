@@ -1,9 +1,9 @@
 """Every page in a real browser: axe-core (accessibility incl. contrast, light and dark), no CSP violation, no
-script error, no failed load, nothing wider than a phone. Blocking - a new page goes into PAGES (conftest.py)."""
+script error, no failed load, nothing wider than a phone. Also the click path preview -> confirm and discard."""
 
 import pytest
 
-from .conftest import DESKTOP, PAGES, PHONE
+from .conftest import DESKTOP, PAGES, PHONE, open_order
 
 axe_api = pytest.importorskip("axe_playwright_python.sync_playwright")
 
@@ -29,6 +29,26 @@ def _problems(page, url: str, phone: bool) -> list[str]:
 def test_every_page_passes_axe_csp_and_fits(site, browser, scheme, viewport):
     context = browser.new_context(color_scheme=scheme, viewport=viewport)
     page = context.new_page()
-    report = {path: _problems(page, site + path, viewport is PHONE) for path in PAGES}
+    report = {"/anmelden-app": _problems(page, site["url"] + "/anmelden-app", viewport is PHONE)}
+    key = open_order(page, site)
+    for path in PAGES:
+        report[path] = _problems(context.new_page(), site["url"] + path.format(order=key), viewport is PHONE)
     context.close()
     assert not {p: f for p, f in report.items() if f}
+
+
+def test_preview_discard_and_confirm_by_clicking(site, browser):
+    context = browser.new_context(viewport=PHONE)
+    page = context.new_page()
+    open_order(page, site)
+    assert page.locator("[data-countdown]").inner_text().startswith("1")  # 14:5x, ticking
+    page.click("text=Verwerfen")
+    page.wait_for_url("**/plan")
+    assert "nichts wurde ausgeführt" in page.content()
+    page.click("button[aria-label='Vorschau Kauf AAA']")
+    page.wait_for_url("**/order/*")
+    page.click("button.danger")
+    page.wait_for_url("**/plan")
+    assert "übermittelt" in page.content()
+    assert page.locator("button[aria-label='Vorschau Kauf AAA']").count() == 0
+    context.close()

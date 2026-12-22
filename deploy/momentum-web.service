@@ -1,0 +1,20 @@
+[Unit]
+Description=Momentum-Bot Web-App
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/opt/momentum/current/venv/bin/momentum serve
+Restart=on-failure
+RestartSec=5
+User=momentum
+Environment=MOMENTUM_CONFIG=/etc/momentum/config.json MOMENTUM_DATA=/var/lib/momentum MOMENTUM_SC=/usr/local/bin/sc
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/momentum
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

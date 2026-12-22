@@ -41,10 +41,11 @@ jobs:
       - run: "pip install --require-hashes --only-binary :all: -r requirements-dev.txt"
       - run: pip check
       - run: ruff check src tests
+      - run: shellcheck install/*.sh deploy/update deploy/momentum
       - run: mypy src
       # The browser for the UI checks (axe, CSP, phone width); the version matches the locked playwright.
       - run: python -m playwright install --with-deps chromium
-      - run: pytest -q --cov=app --cov-report=term:skip-covered
+      - run: pytest -q --cov=momentum --cov-report=term:skip-covered
 
   audit:
     # Known vulnerabilities in the locked runtime versions: a finding fails the build.

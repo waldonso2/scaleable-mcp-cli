@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block content %}
+{% if problem %}<p class="notice bad" role="alert">{{ problem }}</p>{% else %}
+{% for heading, rows in [("Vom Bot verwaltet", managed), ("Übrige Bestände – werden nie angefasst", others)] %}
+<h2>{{ heading }}</h2>
+{% if rows %}
+<table>
+<caption class="sr-only">{{ heading }}</caption>
+<thead><tr><th scope="col">Name</th><th scope="col">ISIN</th><th scope="col">Stück</th><th scope="col">Wert</th></tr></thead>
+<tbody>{% for r in rows %}<tr><td data-label="Name">{{ r.name }}</td><td data-label="ISIN">{{ r.isin }}</td><td data-label="Stück">{{ r.qty }}</td><td data-label="Wert">{{ r.value|eur }}</td></tr>{% endfor %}</tbody>
+</table>
+{% else %}<p>Keine.</p>{% endif %}
+{% endfor %}
+{% endif %}
+{% endblock %}

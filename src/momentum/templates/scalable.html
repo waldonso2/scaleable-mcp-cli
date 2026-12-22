@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block content %}
+{% if login == "waiting" %}
+<div data-reload="5">
+{% if prompt %}
+<p>Öffne den Link, melde dich bei Scalable an und vergleiche den Code:</p>
+<p><a href="{{ prompt[0] }}" target="_blank" rel="noopener noreferrer">{{ prompt[0] }}</a></p>
+<p class="code">{{ prompt[1] }}</p>
+<p role="status">Warte auf deine Bestätigung …</p>
+{% else %}
+<p role="status">Warte auf den Link von Scalable …</p>
+{% endif %}
+</div>
+{% else %}
+{% if scalable.state == "ok" %}<p><strong>Du bist angemeldet.</strong></p>{% else %}<p>Nicht angemeldet.</p>{% endif %}
+{% if login == "failed" %}<p class="notice bad" role="alert">Anmeldung fehlgeschlagen: {{ login_error }}</p>{% endif %}
+{% endif %}
+<p>Zugangsdaten gibst du nur auf der Seite von Scalable ein. Diese App sieht und speichert sie nie.</p>
+<form method="post" action="/scalable"><input type="hidden" name="csrf" value="{{ csrf }}">
+<button>{{ "Neu starten" if login == "waiting" else "Anmeldung starten" }}</button></form>
+<p>Scalable verlangt nach 24 Stunden ohne Nutzung, spätestens nach 7 Tagen, eine neue Anmeldung.</p>
+{% endblock %}

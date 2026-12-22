@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>Scalable</h2>
+<ul>
+<li>Anmeldung:
+{% if scalable.state == "ok" %}<strong>angemeldet</strong>
+{% elif scalable.state == "expired" %}<strong class="bad-text">abgelaufen oder nicht angemeldet</strong> – <a href="/scalable">jetzt anmelden</a>
+{% else %}<strong class="bad-text">Fehler</strong>: {{ scalable.message }}{% endif %}</li>
+<li>Sitzung: {% if scalable.local_read_only %}Nur-Lesen (lokal){% elif scalable.state == "ok" %}mit Order-Befehlen (lokal nicht eingeschränkt){% else %}–{% endif %}</li>
+<li>Zugriffsstufe im Scalable-Konto:
+{% if not state.access %}noch nicht geprüft (zeigt sich bei der ersten Order-Vorschau; die CLI meldet sie nicht)
+{% elif state.access.ok %}Order-Befehle wurden angenommen ({{ state.access.time|when }})
+{% else %}<strong class="bad-text">Order-Befehle verweigert</strong> ({{ state.access.time|when }}): {{ state.access.message }}{% endif %}</li>
+</ul>
+<h2>Plan und Ausführung</h2>
+<ul>
+<li>Letzter Plan: {% if plan %}{{ plan.date|when }}{% if not plan.reconciled %} (noch nicht mit dem Depot abgeglichen){% endif %}{% else %}noch keiner{% endif %}</li>
+<li>Letzte Ausführung: {% if state.last_execution %}{{ state.last_execution.time|when }} – {{ "Kauf" if state.last_execution.side == "buy" else "Verkauf" }} {{ state.last_execution.name }}: {{ "übermittelt" if state.last_execution.status == "sent" else "UNKLAR" }}{% else %}noch keine{% endif %}</li>
+</ul>
+{% for isin, order in blocked.items() if order.status == "unclear" %}
+<p class="notice bad" role="alert">Unklare Order für {{ order.name }} – bitte in der Scalable-App prüfen und dann unter <a href="/plan">Plan</a> vermerken.</p>
+{% endfor %}
+{% endblock %}
