@@ -15,7 +15,7 @@ def create(passphrase: str) -> bytes:
     if len(passphrase) < crypto.MIN_PASSPHRASE:
         raise ValueError(f"Die Passphrase braucht mindestens {crypto.MIN_PASSPHRASE} Zeichen.")
     with store.locked("plan"), store.locked():
-        content = {"state": store.load_state(), "plan": store.load_plan(),
+        content = {"state": store.load_state(), "plan": store.load_plan(), "settings": store.load_settings(),
                    "protocol": list(reversed(store.protocol(10_000)))}
     salt = secrets.token_bytes(16)
     return MAGIC + salt + crypto.seal(crypto.stretch(passphrase, salt), json.dumps(content).encode(), "backup")
@@ -35,6 +35,7 @@ def restore(blob: bytes, passphrase: str) -> None:
         crypto.data_key()
         (config.data_dir() / "protocol.enc").unlink(missing_ok=True)
         store.save_state(state)
+        store.save_settings(content.get("settings") or {})
         if plan is not None:
             store.save_plan(plan)
         for entry in protocol:

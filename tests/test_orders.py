@@ -5,7 +5,7 @@ from decimal import Decimal
 
 import pytest
 
-from momentum import config, orders, plan, sc, store
+from momentum import config, ledger, orders, plan, sc, store
 
 from .conftest import ISINS, etf
 
@@ -17,6 +17,10 @@ def ready(world):
     plan.compute(config.load())
     previews: dict[str, orders.Preview] = {}
     return world, previews, orders.preview("s1", orders.find(AAA, "buy"), previews)
+
+
+def settle() -> None:
+    ledger.settle(plan.params(), sc.broker)
 
 
 def sent(world) -> list[str]:
@@ -33,8 +37,13 @@ def test_confirm_once(ready):
         orders.preview("s1", orders.find(AAA, "buy"), previews)
     assert len(sent(world)) == 1
     state = store.load_state()
+    assert state["blocked"][AAA]["status"] == "sent" and state["blocked"][AAA]["order_id"] == "order-1"
+    assert state["managed"][AAA]["shares"] == "0"  # sent is not executed
+    settle()
+    state = store.load_state()
     assert Decimal(state["managed"][AAA]["shares"]) == plan.holdings()[AAA]["qty"] > 0
-    assert state["blocked"][AAA]["status"] == "sent"
+    assert Decimal(state["cash"]) == 5000 - 100 * Decimal(state["managed"][AAA]["shares"])
+    assert state["blocked"][AAA]["status"] == "filled"  # stays blocked for this month
 
 
 def test_other_session_and_expired_preview_are_refused(ready, monkeypatch):
@@ -88,6 +97,7 @@ def test_buy_then_sell_keeps_the_private_shares(world):
     plan.compute(config.load())
     previews: dict[str, orders.Preview] = {}
     orders.confirm("s1", orders.preview("s1", orders.find(AAA, "buy"), previews), False, previews)
+    settle()
     entry = store.load_state()["managed"][AAA]
     held = plan.holdings()[AAA]
     assert plan.bot_quantity(entry, held) == held["qty"] - 3
@@ -114,3 +124,28 @@ def test_forbidden_is_remembered_and_discard_drops_the_preview(ready):
     assert store.load_state()["access"]["ok"] is False
     with pytest.raises(orders.OrderError, match="nicht"):
         orders.find("US0000000000", "buy")
+
+
+def test_open_and_cancelled_orders(ready):
+    world, previews, key = ready
+    orders.confirm("s1", key, False, previews)
+    world.mode("status=REQUESTED")
+    settle()
+    assert store.load_state()["blocked"][AAA]["booked"] is False
+    result = plan.reconcile(plan.params(), store.load_plan())  # the open order reserves its money
+    assert not any(o["isin"] == AAA for o in result["orders"])
+    assert sum(o["eur"] for o in result["orders"] if o["side"] == "buy") <= 5000
+    with pytest.raises(orders.OrderError, match="ausgeführt"):
+        orders.acknowledge(AAA, None)
+    world.mode("status=CANCELLED")
+    settle()
+    assert AAA not in store.load_state()["blocked"] and store.load_state()["managed"][AAA]["shares"] == "0"
+    assert store.load_state()["cash"] == "5000"
+
+
+def test_an_executed_order_can_be_booked_by_hand_and_old_entries_count_as_booked(ready):
+    world, previews, key = ready
+    orders.confirm("s1", key, False, previews)
+    orders.acknowledge(AAA, True)
+    assert Decimal(store.load_state()["managed"][AAA]["shares"]) > 0 and Decimal(store.load_state()["cash"]) < 5000
+    assert not ledger.is_open({"status": "sent"})  # written by 0.2.0: booked when it was sent

@@ -24,7 +24,7 @@ def monthly_plan() -> int:
         return 0
     try:
         with store.locked("plan"):
-            result = plan.compute(cfg)
+            result = plan.compute(plan.params())
     except sc.ScError as error:
         # The ranking is saved; the usual case on the 1st is an expired session.
         text = ("Neuer Monatsplan: bitte bei Scalable anmelden und „Mit Depot abgleichen“."
@@ -38,13 +38,15 @@ def monthly_plan() -> int:
         return 1
     orders = result["orders"] or []
     sells = sum(o["side"] == "sell" for o in orders)
-    notify.send(cfg, f"Neuer Monatsplan: {sells} Verkäufe, {len(orders) - sells} Käufe. Bitte prüfen.")
+    trend = " Trendfilter: keine Käufe." if result["market_down"] else ""
+    notify.send(cfg, f"Neuer Monatsplan: {sells} Verkäufe, {len(orders) - sells} Käufe.{trend} Bitte prüfen.")
     return 0
 
 
 def discover() -> int:
     """Read-only: print what `sc` really answers, to check the field names before the first order."""
-    for args in (["whoami"], ["broker", "holdings"], ["broker", "search", "CrowdStrike"]):
+    for args in (["whoami"], ["broker", "holdings"], ["broker", "search", "CrowdStrike"],
+                 ["quotes", "--isin", "US22788C1053"], ["broker", "transactions", "--page-size", "3"]):
         print("$ sc", " ".join(args))
         try:
             print(json.dumps(sc.run(*args), indent=2, ensure_ascii=False)[:3000])

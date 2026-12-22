@@ -20,7 +20,8 @@ from momentum.web import create_app
 
 # Every page a user reaches: the browser test (axe, CSP, phone width) and the performance report open each one.
 # "{order}" is replaced by the key of an open preview.
-PAGES = ["/", "/scalable", "/plan", "/order/{order}", "/depot", "/protokoll", "/sicherheit"]
+PAGES = ["/", "/scalable", "/plan", "/order/{order}", "/depot", "/backtest", "/protokoll", "/einstellungen",
+         "/sicherheit"]
 PHONE = {"width": 375, "height": 740}
 DESKTOP = {"width": 1280, "height": 900}
 PASSWORD = "test-password-1"
@@ -75,7 +76,7 @@ def build_world(root: Path) -> Fake:
 def fake_market(monkeypatch: pytest.MonkeyPatch) -> None:
     returns = {"AAA": 0.8, "BBB": 0.4, "CCC": 0.3, "DDD": 0.1}
     monkeypatch.setattr(strategy, "constituents", lambda: dict(TICKERS))
-    monkeypatch.setattr(strategy, "momentum", lambda ticker, days: returns[ticker])
+    monkeypatch.setattr(strategy, "momentum", lambda ticker, days, skip=0: returns[ticker])
     monkeypatch.setattr(strategy, "PAUSE", 0)
 
 
@@ -127,6 +128,8 @@ def site(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str, object]
     world.holdings(etf())
     cfg = config.load()
     plan.compute(cfg)
+    store.save_backtest({"date": "2026-01-01T10:00", "from": "2022-01", "to": "2025-12", "rows": [
+        {"name": "Wie eingestellt", "cagr": 0.12, "drawdown": 0.3, "orders": 80.0, "turnover": 2.5}]})
     # One unclear order, so the page shows the warning and its form too.
     with store.locked():
         state = store.load_state()

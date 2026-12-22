@@ -9,6 +9,9 @@ Docs and UI texts German, CLAUDE.md, code and comments English. Assumptions abou
 - An order is sent at most once, only after a human saw its preview. Never retry `--confirm`; unknown outcome =
   `unclear` (`orders.NOT_SENT` lists the only errors that prove nothing was sent).
 - Only shares the bot bought are ever sold (`plan.bot_quantity`).
+- Shares and cash are booked from executions only (`ledger.settle`, or the user's acknowledgement); a sent order
+  stays blocked and reserves its money until then. `sc` buys whole shares only.
+- Settings changed in the UI live encrypted in the data directory (`plan.params`), `config.json` is read-only.
 - Nothing readable in the data directory: everything goes through `crypto.py`/`store.py`; no key there.
 - `sc` only through `sc.session_home` (temporary, sandboxed copy of the session). Saving the session must never
   replace a call's result. Only errors before `sc` ran may count as `NOT_SENT`.

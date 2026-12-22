@@ -35,9 +35,9 @@ v1.4.0), nicht aus Versuchen mit einem echten Konto.
 `state.json → managed` merkt je ISIN, wie viele Stücke der Bot gekauft hat (`shares`) und wie viele davor schon da
 waren (`foreign`). Verkaufen kann er höchstens `min(shares, Bestand − foreign)`. Grenzen:
 
-- Als „gekauft“ zählt die übermittelte Stückzahl der Vorschau, nicht die Ausführung. Wird eine Order nie ausgeführt
-  und du besitzt später selbst solche Aktien über `foreign` hinaus, könnte der Bot sie als seine ansehen. Nach einer
-  stornierten Order: Eintrag in `state.json` prüfen.
+- Als „gekauft“ zählt erst, was Scalable als ausgeführt meldet (`sc broker transaction details` zur Order-ID). Bis
+  dahin ist die Aktie gesperrt und das Geld reserviert. Bei einem unklaren Ergebnis gibt es keine Order-ID: dann
+  vermerkst du selbst, ob sie ausgeführt wurde.
 - Aktiensplits ändern die Stückzahl; der Bot verkauft dann höchstens die alte Zahl (lieber zu wenig).
 - Verkaufst du Bot-Aktien selbst, sinkt sein Anteil mit dem Bestand.
 
@@ -79,3 +79,12 @@ Bestätigung je Aktie Name und ISIN in der Vorschau vergleichen.**
 - `sc` wird nur installiert, wenn die Minisign-Signatur von Scalable und die SHA-256-Summe stimmen.
 - Neue Releases von `sc` werden bei `update` übernommen, obwohl Scalable keine stabile JSON-Form garantiert. Zum
   Festhalten: `SC_VERSION=v1.4.0 update`.
+
+## Rebalancing
+
+- **Ganze Stücke:** `sc broker trade buy` nimmt nur ganze Stückzahlen (auch `--amount` rundet ab). Bruchstück-Käufe
+  gäbe es nur über Sparpläne; die laufen zu festen Terminen und passen nicht zu „sehen, dann bestätigen“.
+- **Guthaben:** Der Bot führt sein eigenes Guthaben (`cash`), weil das Verrechnungskonto auch dein privates Geld
+  enthält. Gebucht wird der Betrag, den Scalable zur Ausführung nennt.
+- **Puffer und Band** senken die Zahl der Orders. Der Trendfilter ist aus, bis du ihn nach dem Backtest einschaltest.
+- **Backtest:** Monatsschlusskurse, heutige Index-Mitglieder (Überlebensverzerrung), USD, keine Steuern.

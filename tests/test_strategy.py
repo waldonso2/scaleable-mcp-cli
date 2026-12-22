@@ -35,10 +35,10 @@ def test_ranking_takes_the_strongest_and_refuses_thin_data(monkeypatch):
     names = {f"T{i}": f"Name {i}" for i in range(10)}
     monkeypatch.setattr(strategy, "constituents", lambda: names)
     monkeypatch.setattr(strategy, "PAUSE", 0)
-    monkeypatch.setattr(strategy, "momentum", lambda t, d: int(t[1:]) / 10)
+    monkeypatch.setattr(strategy, "momentum", lambda t, d, s=0: int(t[1:]) / 10)
     cfg = {"top_n": 3, "lookback_days": 182, "max_weight": 0.5}
-    assert [t["ticker"] for t in strategy.ranking(cfg)] == ["T9", "T8", "T7"]
-    monkeypatch.setattr(strategy, "momentum", lambda t, d: None if t < "T5" else 0.1)
+    assert [t["ticker"] for t in strategy.select(strategy.ranking(cfg), set(), cfg)] == ["T9", "T8", "T7"]
+    monkeypatch.setattr(strategy, "momentum", lambda t, d, s=0: None if t < "T5" else 0.1)
     with pytest.raises(strategy.MarketError):
         strategy.ranking(cfg)
 
@@ -67,3 +67,36 @@ def test_momentum_from_yahoo(monkeypatch):
 ])
 def test_isin_matching_is_careful(name, hits, expected):
     assert plan.match_isin(name, [{"isin": i, "name": n} for i, n in hits]) == expected
+
+
+def ranked(*tickers: str) -> list[dict[str, object]]:
+    return [{"ticker": t, "name": t, "mom": 1 - n / 100, "rank": n} for n, t in enumerate(tickers, 1)]
+
+
+def test_held_stocks_stay_until_they_drop_below_the_sell_rank():
+    cfg = {"top_n": 2, "sell_rank": 4, "max_weight": 1.0}
+    names = ranked("A", "B", "C", "D", "E")
+    assert [t["ticker"] for t in strategy.select(names, {"D"}, cfg)] == ["A", "D"]  # rank 4: stays
+    assert [t["ticker"] for t in strategy.select(names, {"E"}, cfg)] == ["A", "B"]  # rank 5: replaced
+    assert [t["ticker"] for t in strategy.select(names, {"B", "C", "D"}, cfg)] == ["B", "C"]  # never more than top_n
+    assert sum(t["weight"] for t in strategy.select(names, set(), cfg)) == pytest.approx(1)
+
+
+def test_momentum_can_leave_out_the_last_days(monkeypatch):
+    import time
+
+    now = time.time()
+    points = [(int(now - d * 86400), c) for d, c in ((370, 90.0), (366, 100.0), (40, 150.0), (1, 300.0))]
+    monkeypatch.setattr(strategy, "series", lambda *a, **k: points)
+    assert strategy.momentum("A", 365, 30) == pytest.approx(0.5)
+    assert strategy.momentum("A", 365) == pytest.approx(2.0)
+
+
+def test_trend_filter_reads_the_200_day_average(monkeypatch):
+    monkeypatch.setattr(strategy, "series", lambda *a, **k: [(i, 100.0) for i in range(199)] + [(200, 90.0)])
+    assert strategy.market_up() is False
+    monkeypatch.setattr(strategy, "series", lambda *a, **k: [(i, float(i)) for i in range(250)])
+    assert strategy.market_up() is True
+    monkeypatch.setattr(strategy, "series", lambda *a, **k: [])
+    with pytest.raises(strategy.MarketError):
+        strategy.market_up()

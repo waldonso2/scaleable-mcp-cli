@@ -10,12 +10,13 @@
 </div>
 {% endif %}
 
+{% if plan and plan.market_down %}<p class="notice bad" role="alert">Trendfilter: Der S&amp;P 500 liegt unter seinem 200-Tage-Schnitt. Es gibt keine Käufe.</p>{% endif %}
 {% for isin, order in blocked.items() %}
 <div class="notice{% if order.status == 'unclear' %} bad{% endif %}">
 <p>{{ "Kauf" if order.side == "buy" else "Verkauf" }} {{ order.name }} ({{ isin }}), {{ order.time }}:
-{% if order.status == "unclear" %}<strong>Ergebnis unklar – in der Scalable-App prüfen!</strong>{% else %}an Scalable übermittelt.{% endif %}</p>
+{% if order.status == "unclear" %}<strong>Ergebnis unklar – in der Scalable-App prüfen!</strong>{% elif order.status == "filled" %}ausgeführt.{% else %}an Scalable übermittelt, Ausführung noch offen. „Mit Depot abgleichen“ prüft sie.{% endif %}</p>
 <form method="post" action="/order/geprueft" class="actions"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="isin" value="{{ isin }}">
-{% if order.status == "unclear" %}
+{% if order.status == "unclear" or not order.get("booked", True) %}
 <label for="ex-{{ isin }}">In der App geprüft – Order</label>
 <select id="ex-{{ isin }}" name="executed" required><option value="">bitte wählen</option><option value="ja">wurde ausgeführt</option><option value="nein">wurde nicht ausgeführt</option></select>
 <button>Vermerken</button>
@@ -25,14 +26,14 @@
 {% endfor %}
 
 {% if not plan %}<p>Noch kein Plan.</p>{% else %}
-<p>Stand: {{ plan.date|when }}{% if plan.reconciled %}, Depot abgeglichen {{ plan.reconciled|when }}, Kapital {{ plan.capital|eur }}{% endif %}</p>
+<p>Stand: {{ plan.date|when }}{% if plan.reconciled %}, Depot abgeglichen {{ plan.reconciled|when }}, Kapital {{ plan.capital|eur }}{% if plan.cash is defined %}, davon Guthaben {{ plan.cash|eur }}{% endif %}{% endif %}</p>
 <h2>Auswahl</h2>
 <table>
 <caption class="sr-only">Ausgewählte Aktien mit Zielgewicht</caption>
-<thead><tr><th scope="col">Aktie</th><th scope="col">6 Monate</th><th scope="col">Zielgewicht</th><th scope="col">Ziel</th><th scope="col">Ist</th><th scope="col">ISIN</th></tr></thead>
+<thead><tr><th scope="col">Aktie</th><th scope="col">Momentum</th><th scope="col">Zielgewicht</th><th scope="col">Ziel</th><th scope="col">Ist</th><th scope="col">ISIN</th></tr></thead>
 <tbody>
 {% for t in plan.targets %}
-<tr><td data-label="Aktie">{{ t.ticker }} · {{ t.name }}</td><td data-label="6 Monate">{{ t.mom|pct }}</td>
+<tr><td data-label="Aktie">{{ t.ticker }} · {{ t.name }}{% if t.rank is defined %} <small>(Rang {{ t.rank }})</small>{% endif %}</td><td data-label="Momentum">{{ t.mom|pct }}</td>
 <td data-label="Zielgewicht">{{ t.weight|pct }}</td>
 <td data-label="Ziel">{{ t.target_eur|eur if t.target_eur is defined else "–" }}</td>
 <td data-label="Ist">{{ t.current_eur|eur if t.current_eur is defined else "–" }}</td>
@@ -53,14 +54,14 @@
 {% elif not plan.orders %}<p>Nichts zu tun.</p>
 {% else %}
 {% if not fresh %}<p class="notice bad" role="alert">Diese Orderliste ist nicht von heute. Vor der ersten Vorschau „Mit Depot abgleichen“.</p>{% endif %}
-<p>Erst alle Verkäufe, dann die Käufe. Jede Order einzeln, am besten während der US-Börsenzeit (15:30–22:00 Uhr). Käufe nach Betrag ergeben nur ganze Stücke.</p>
+<p>Erst alle Verkäufe, dann die Käufe. Jede Order einzeln, am besten während der US-Börsenzeit (15:30–22:00 Uhr). Käufe gehen nur in ganzen Stücken; die Beträge sind Schätzungen zum letzten Kurs.</p>
 <table>
 <caption class="sr-only">Orderliste: Verkäufe vor Käufen</caption>
 <thead><tr><th scope="col">Art</th><th scope="col">Aktie</th><th scope="col">Menge</th><th scope="col">Grund</th><th scope="col">Aktion</th></tr></thead>
 <tbody>
 {% for o in plan.orders %}
 <tr><td data-label="Art">{{ "Kauf" if o.side == "buy" else "Verkauf" }}</td><td data-label="Aktie">{{ o.ticker }} · {{ o.name }}<br><small>{{ o.isin }}</small></td>
-<td data-label="Menge">{% if o.side == "buy" %}{{ o.eur|eur }}{% else %}{{ o.shares }} Stk (ca. {{ o.eur|eur }}){% endif %}</td>
+<td data-label="Menge">{{ o.shares }} Stk (ca. {{ o.eur|eur }})</td>
 <td data-label="Grund">{{ o.reason }}</td>
 <td data-label="Aktion">{% if o.isin in blocked %}gesperrt (siehe oben){% elif read_only or job.running or not fresh %}–{% else %}
 <form method="post" action="/order/vorschau"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="isin" value="{{ o.isin }}"><input type="hidden" name="side" value="{{ o.side }}">
@@ -69,5 +70,6 @@
 </tbody>
 </table>
 {% endif %}
+{% if plan.notes %}<h2>Nicht eingeplant</h2><ul>{% for note in plan.notes %}<li>{{ note }}</li>{% endfor %}</ul>{% endif %}
 {% endif %}
 {% endblock %}

@@ -114,7 +114,7 @@ def test_read_only_mode_has_no_order_buttons(web, world):
     assert not [c for c in world.calls() if "trade" in c]
     web.post("/scalable")
     (world.dir / "confirmed").touch()
-    web.app.state.login.process.wait(20)
+    web.app.state.login.stored.wait(20)
     assert "Nur-Lesen" in web.get("/").text
     assert any("login --local-read-only" in c for c in world.calls())
 
@@ -124,7 +124,7 @@ def test_scalable_login_shows_link_and_code(web, world):
     page = web.get("/scalable").text
     assert "ABCD-EFGH" in page and "https://secure.scalable.example/device" in page
     (world.dir / "confirmed").touch()
-    web.app.state.login.process.wait(20)
+    web.app.state.login.stored.wait(20)
     assert "Du bist angemeldet" in web.get("/scalable").text
 
 
@@ -194,7 +194,7 @@ def test_monthly_plan_notifies_ntfy_and_home_assistant(world, hook):
 def test_monthly_plan_failures_are_reported(world, hook, monkeypatch):
     settings(notify_url=hook)
     world.mode("unused")
-    monkeypatch.setattr(strategy, "momentum", lambda t, d: None)
+    monkeypatch.setattr(strategy, "momentum", lambda t, d, s=0: None)
     assert cli.main(["plan"]) == 1
     assert "fehlgeschlagen" in Hook.received[-1][2].decode()
     world.holdings(etf())

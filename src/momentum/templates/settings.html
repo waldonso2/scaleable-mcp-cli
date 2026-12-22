@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>Kapital</h2>
+<p>Der Bot investiert den Wert seiner Positionen plus sein Guthaben. Guthaben jetzt: <strong>{{ cash|eur }}</strong>.</p>
+<form method="post" action="/einstellungen/kapital" class="actions"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label for="amount">Einzahlen (+) oder entnehmen (−), €</label>
+<input id="amount" name="amount" inputmode="decimal" size="10" required>
+<button>Vermerken</button></form>
+<p><small>Das verschiebt kein Geld bei Scalable, es sagt dem Bot nur, wie viel er verwenden darf. Eine Entnahme führt in der nächsten Orderliste zu Verkäufen.</small></p>
+
+<h2>Strategie</h2>
+<form method="post" action="/einstellungen" class="stack"><input type="hidden" name="csrf" value="{{ csrf }}">
+{% for key, label, value in fields %}
+<label for="{{ key }}">{{ label }}</label>
+<input id="{{ key }}" name="{{ key }}" inputmode="decimal" size="8" value="{{ '%g'|format(value) }}" required>
+{% endfor %}
+{% for key, label in flags.items() %}
+<label><input type="checkbox" name="{{ key }}" value="ja"{% if cfg[key] %} checked{% endif %}> {{ label }}</label>
+{% endfor %}
+<button>Speichern</button></form>
+{% endblock %}

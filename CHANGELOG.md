@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.1
+
+Rebalancing ausgebaut.
+
+- Käufe werden in ganzen Stücken mit Kursen aus Scalable geplant; der Rest wird auf andere Positionen verteilt,
+  zu teure Aktien werden genannt.
+- Kapital jederzeit änderbar (Seite *Einstellungen*: einzahlen oder entnehmen). Der Bot führt sein Guthaben mit.
+- Eine gesendete Order zählt erst als gekauft oder verkauft, wenn Scalable die Ausführung meldet; stornierte
+  Orders geben die Aktie wieder frei.
+- Weniger Umschichten: Aktien bleiben bis Rang 30, Abweichungen innerhalb von 25 % des Zielwerts werden nicht
+  angefasst. Beides einstellbar.
+- Neu wählbar: Trendfilter, Momentum ohne die letzten Tage, Teilverkäufe in Bruchstücken.
+- Seite *Backtest*: vergleicht die Varianten auf 6 Jahren Monatskursen.
+
 ## 0.2.0
 
 Sicherheit nachgerüstet.
