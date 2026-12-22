@@ -1,0 +1,10 @@
+[Unit]
+Description=Momentum-Bot Zertifikat täglich prüfen
+
+[Timer]
+OnCalendar=*-*-* 04:00:00
+RandomizedDelaySec=30min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

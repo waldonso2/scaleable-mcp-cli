@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "momentum"
-version = "0.1.0"
+version = "0.2.0"
 description = "Momentum-Bot mit Web-Oberfläche für Scalable Capital (über die offizielle Scalable CLI)"
 requires-python = ">=3.11"
 license = "MIT"
@@ -12,6 +12,7 @@ dependencies = [
   "fastapi>=0.115",
   "jinja2>=3.1",
   "uvicorn>=0.30",
+  "cryptography>=46",
 ]
 
 [project.scripts]

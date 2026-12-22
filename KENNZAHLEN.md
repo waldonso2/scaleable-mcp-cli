@@ -17,6 +17,9 @@ wird gemessen und auf der Zusammenfassungsseite des CI-Laufs gezeigt (Job `perfo
 | Abhängigkeiten | nur gesperrte Versionen mit Hashes, nur Wheels | eigene Regel | `requirements*.txt`, Job `test` | blockierend |
 | Sicherheitsregeln im Code | 0 Funde | ruff `S` (Bandit) | Job `test` | blockierend |
 | Geheimnisse im Repository | 0 | gitleaks | Job `secrets` | blockierend |
+| Lesbare Daten im Datenverzeichnis | keine | eigene Regel | `tests/test_security.py` | blockierend |
+| Verbindung | nur TLS 1.3, X25519MLKEM768 angeboten | BSI TR-02102, FIPS 203 | `tests/test_tls.py`, Job `post-quantum` | blockierend |
+| Releases | Build-Provenance geprüft | SLSA | `release.yml`, `tests/test_provenance.py`, `tests/test_update.py` | blockierend |
 | Sicherheits-Header, CSP ohne `unsafe-inline` | gesetzt | OWASP Secure Headers | `tests/test_app.py`, Browser-Test | blockierend |
 | Sicherheit des Repositorys | ≥ 7 von 10 | OpenSSF Scorecard | `scorecard.yml` | Bericht |
 | Zeit bis zur Behebung einer Lücke | kritisch ≤ 7 Tage, hoch ≤ 30 Tage | übliche Fristen | Dependabot, Advisories | Leitlinie |

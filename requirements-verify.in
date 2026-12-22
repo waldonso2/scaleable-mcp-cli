@@ -1,0 +1,3 @@
+# The release verifier (src/momentum/provenance.py): install and update check a release with it in a venv of its own
+# before anything of the release runs. Not a dependency of the app.
+sigstore

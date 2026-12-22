@@ -1,0 +1,66 @@
+name: Release
+
+# Publishes a release when the version in pyproject.toml has no tag yet; install and update only take releases.
+# The whole CI runs first and only the publish job may write. It builds the archive and the SHA-256 of every file
+# and attests both with GitHub's build provenance, which install and update verify (src/momentum/provenance.py).
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    needs: ci
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write # create the tag and the release
+      id-token: write # Sigstore certificate of this workflow for the attestation
+      attestations: write # store the attestation
+      artifact-metadata: write # storage record of the attested files
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Version
+        id: v
+        run: |
+          VERSION=$(python3 -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          if git rev-parse "v$VERSION" >/dev/null 2>&1; then echo "exists=true" >> "$GITHUB_OUTPUT"; else echo "exists=false" >> "$GITHUB_OUTPUT"; fi
+      - name: Release notes, archive and checksums
+        if: steps.v.outputs.exists == 'false'
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          awk -v v="## $VERSION" '$0 ~ "^## " { p = index($0, v) == 1 } p' CHANGELOG.md > ../notes.md
+          NAME="momentum-$VERSION"
+          git archive --format=tar.gz --prefix="$NAME/" -o "$NAME.tar.gz" HEAD
+          mkdir ../tree && git archive --format=tar HEAD | tar -x -C ../tree
+          (cd ../tree && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) > SHA256SUMS
+      - name: Build provenance
+        if: steps.v.outputs.exists == 'false'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            momentum-${{ steps.v.outputs.version }}.tar.gz
+            SHA256SUMS
+      - name: Create release
+        if: steps.v.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          gh release create "v$VERSION" --title "v$VERSION" --notes-file ../notes.md --target "$GITHUB_SHA" \
+            "momentum-$VERSION.tar.gz" SHA256SUMS

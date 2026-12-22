@@ -1,8 +1,8 @@
 name: CI
 
 on:
-  push:
-    branches: [main]
+  # On main it runs as part of the release (release.yml).
+  workflow_call:
   pull_request:
   # Weekly, for vulnerabilities found after a release in the locked versions (pip-audit).
   schedule:
@@ -47,6 +47,20 @@ jobs:
       - run: python -m playwright install --with-deps chromium
       - run: pytest -q --cov=momentum --cov-report=term:skip-covered
 
+  post-quantum:
+    # The TLS tests under OpenSSL 3.5 as on Debian 13: X25519MLKEM768 must be negotiated (not skipped).
+    runs-on: ubuntu-latest
+    container: python:3.13-slim-trixie@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python -c 'import ssl, sys; sys.exit(ssl.OPENSSL_VERSION_INFO < (3, 5))'
+      - run: "pip install --require-hashes --only-binary :all: -r requirements.txt"
+      - run: pip install --no-deps --no-build-isolation -e .
+      - run: "pip install --require-hashes --only-binary :all: -r requirements-dev.txt"
+      - run: pytest -q tests/test_tls.py
+
   audit:
     # Known vulnerabilities in the locked runtime versions: a finding fails the build.
     runs-on: ubuntu-latest
@@ -59,6 +73,7 @@ jobs:
           python-version: "3.13"
       - run: "pip install --require-hashes --only-binary :all: -r requirements-dev.txt"
       - run: pip-audit -r requirements.txt --require-hashes --disable-pip --progress-spinner off
+      - run: pip-audit -r requirements-verify.txt --require-hashes --disable-pip --progress-spinner off
 
   performance:
     # Measured and reported on the run's summary page (KENNZAHLEN.md), never failing the build.

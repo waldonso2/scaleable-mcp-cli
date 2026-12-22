@@ -9,3 +9,5 @@ uv pip compile pyproject.toml requirements-build.in --universal --python-version
   --generate-hashes --no-header --annotation-style line --quiet "$@" -o requirements.txt
 uv pip compile requirements-dev.in -c requirements.txt --universal --python-version 3.11 \
   --generate-hashes --no-header --annotation-style line --quiet "$@" -o requirements-dev.txt
+uv pip compile requirements-verify.in -c requirements.txt --universal --python-version 3.11 \
+  --generate-hashes --no-header --annotation-style line --quiet "$@" -o requirements-verify.txt

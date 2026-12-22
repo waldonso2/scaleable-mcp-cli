@@ -9,6 +9,11 @@ Docs and UI texts German, CLAUDE.md, code and comments English. Assumptions abou
 - An order is sent at most once, only after a human saw its preview. Never retry `--confirm`; unknown outcome =
   `unclear` (`orders.NOT_SENT` lists the only errors that prove nothing was sent).
 - Only shares the bot bought are ever sold (`plan.bot_quantity`).
+- Nothing readable in the data directory: everything goes through `crypto.py`/`store.py`; no key there.
+- `sc` only through `sc.session_home` (temporary, sandboxed copy of the session). Saving the session must never
+  replace a call's result. Only errors before `sc` ran may count as `NOT_SENT`.
+- Releases: bump `pyproject.toml` with a `CHANGELOG.md` section for changes to `src/`, `deploy/` or `install/`;
+  install and update only take releases. Files the scripts use must be tracked (`tests/test_packaging.py`).
 - Always read `ok` of `sc`'s envelope, whatever the exit code. Never guess an ISIN or a missing field.
 - Tests run against `tests/fake_sc.py`; never log in to or trade on a real account.
 
@@ -20,6 +25,7 @@ pip install --require-hashes --only-binary :all: -r requirements.txt
 pip install --no-deps --no-build-isolation -e . && pip install --require-hashes --only-binary :all: -r requirements-dev.txt
 ruff check src tests && mypy src && pytest -q --cov=momentum   # what CI blocks on
 shellcheck install/*.sh deploy/update deploy/momentum
+pytest -q tests/test_tls.py                               # post-quantum part needs OpenSSL 3.5 (CI job)
 pytest tests/perf_report.py -q                           # performance report, never blocking
 scripts/lock.sh                                          # after changing a dependency (needs uv)
 ```

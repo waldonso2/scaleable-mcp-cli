@@ -1,10 +1,12 @@
-"""The web app: German pages, own login, CSRF token on every write, strict CSP."""
+"""The web app: German pages, own login, CSRF token on every write, strict CSP, known host names only."""
 
 from __future__ import annotations
 
 import ipaddress
 import json
+import os
 import secrets
+import ssl
 import threading
 import time
 from collections.abc import Awaitable, Callable
@@ -20,7 +22,7 @@ from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import config, orders, plan, sc, store, strategy
+from . import config, crypto, guard, orders, plan, sandbox, sc, store, strategy, tls
 
 HERE = Path(__file__).parent
 CSP = ("default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; font-src 'self'; "
@@ -30,25 +32,35 @@ HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
     "Cross-Origin-Opener-Policy": "same-origin",
+    "Cross-Origin-Resource-Policy": "same-origin",
+    "X-Frame-Options": "DENY",
     "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
     "Cache-Control": "no-store",
 }
 COOKIE = "momentum_session"
-SESSION_SECONDS = 8 * 3600
-MAX_FAILURES, LOCKOUT = 5, 60
+IDLE_SECONDS, SESSION_SECONDS = 30 * 60, 12 * 3600
+REAUTH_SECONDS = 10 * 60  # older logins repeat the password before the Scalable login or the passphrase
 MAX_BODY = 4096
 
 
 @dataclass
 class Session:
     token: str
+    generation: int  # of the app password: a new password ends every session
     csrf: str = field(default_factory=lambda: secrets.token_urlsafe(24))
-    expires: float = field(default_factory=lambda: time.time() + SESSION_SECONDS)
+    created: float = field(default_factory=time.time)
+    seen: float = field(default_factory=time.time)
+    checked: float = field(default_factory=time.time)  # password last typed
     flash: str = ""
     error: bool = False
 
     def say(self, text: str, error: bool = False) -> None:
         self.flash, self.error = text, error
+
+    def alive(self) -> bool:
+        now = time.time()
+        return (now - self.seen < IDLE_SECONDS and now - self.created < SESSION_SECONDS
+                and self.generation == store.auth()["generation"])
 
 
 class Job:
@@ -71,7 +83,7 @@ class Job:
             try:
                 with store.locked("plan"):
                     work(self.note)
-            except (sc.ScError, strategy.MarketError, OSError, ValueError, KeyError) as error:
+            except (sc.ScError, strategy.MarketError, crypto.Locked, OSError, ValueError, KeyError) as error:
                 self.message = str(error)
                 store.log("Plan", "Plan berechnen", f"fehlgeschlagen: {error}")
             finally:
@@ -93,6 +105,14 @@ def _allowed(address: str, networks: list[str]) -> bool:
     if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
         ip = ip.ipv4_mapped
     return any(ip in ipaddress.ip_network(n) for n in networks)
+
+
+def _cross_site(request: Request) -> bool:
+    return request.headers.get("sec-fetch-site") == "cross-site"
+
+
+def ca_file() -> Path:
+    return Path(os.environ.get("MOMENTUM_TLS_CA") or config.data_dir() / "tls" / "ca.pem")
 
 
 async def _form(request: Request) -> dict[str, str]:
@@ -117,23 +137,59 @@ def create_app() -> FastAPI:  # noqa: C901 - one function holding the routes; ea
     sessions: dict[str, Session] = {}
     previews: dict[str, orders.Preview] = {}
     login, job = sc.Login(), Job()
-    failures = {"count": 0, "until": 0.0}
-    app.state.job, app.state.login, app.state.previews = job, login, previews
+    throttle = guard.Throttle()
+    app.state.job, app.state.login, app.state.previews, app.state.sessions = job, login, previews, sessions
 
     @app.middleware("http")
-    async def guard(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
+    async def gate(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
         client = request.client.host if request.client else ""
-        if not _allowed(client, config.load()["allowed_networks"]):
-            return PlainTextResponse("Zugriff nur aus dem Heimnetz.", status_code=403)
+        cfg = config.load()
+        if not _allowed(client, cfg["allowed_networks"]):
+            return PlainTextResponse("Zugriff nur aus dem Heimnetz.", status_code=403, headers=HEADERS)
+        if not guard.known_host(request.headers.get("host", ""), cfg):
+            return PlainTextResponse("Unbekannter Name - bitte die IP-Adresse benutzen (oder allowed_hosts).",
+                                     status_code=400, headers=HEADERS)
+        if request.method == "POST" and _cross_site(request):
+            return PlainTextResponse("Anfrage von einer anderen Website abgelehnt.", status_code=403,
+                                     headers=HEADERS)
         response = await call_next(request)
         response.headers.update(HEADERS)
+        if cfg["tls"]:
+            response.headers["Strict-Transport-Security"] = "max-age=31536000"
         return response
+
+    @app.exception_handler(crypto.Locked)
+    def locked_data(request: Request, error: Exception) -> Response:
+        return back("/sicherheit")
 
     def current(request: Request) -> Session:
         session = sessions.get(request.cookies.get(COOKIE, ""))
-        if session is None or session.expires < time.time():
+        if session is None or not session.alive():
             raise HTTPException(303, headers={"Location": "/anmelden-app"})
+        session.seen = time.time()
         return session
+
+    def password_right(request: Request, password: str) -> bool | None:
+        """None: too many wrong attempts."""
+        with throttle.attempt(request.client.host if request.client else "") as attempt:
+            if not attempt:
+                return None
+            attempt[0] = config.check_password(password, store.auth()["password_hash"])
+            return attempt[0]
+
+    async def confirmed(request: Request, session: Session, form: dict[str, str]) -> bool:
+        if time.time() - session.checked < REAUTH_SECONDS:
+            return True
+        right = await run_in_threadpool(password_right, request, form.get("password", ""))
+        if right:
+            session.checked = time.time()
+            return True
+        session.say("Bitte das App-Passwort eingeben." if right is False else
+                    "Zu viele Fehlversuche - bitte 15 Minuten warten.", True)
+        return False
+
+    def reauth(session: Session) -> bool:
+        return time.time() - session.checked >= REAUTH_SECONDS
 
     async def writing(request: Request) -> tuple[Session, dict[str, str]]:
         session = current(request)
@@ -158,27 +214,28 @@ def create_app() -> FastAPI:  # noqa: C901 - one function holding the routes; ea
     async def app_login(request: Request) -> Response:
         form = await _form(request)
         cfg = config.load()
-        if failures["until"] > time.time():
-            message = "Zu viele Fehlversuche - bitte eine Minute warten."
-        elif config.check_password(form.get("password", ""), cfg["password_hash"]):
-            failures["count"] = 0
-            for token in [t for t, s in sessions.items() if s.expires < time.time()]:
+        right = await run_in_threadpool(password_right, request, form.get("password", ""))
+        if right:
+            for token in [t for t, s in sessions.items() if not s.alive()]:
                 del sessions[token]
             token = secrets.token_urlsafe(32)
-            sessions[token] = Session(token)
+            sessions[token] = Session(token, store.auth()["generation"])
             store.log("App-Anmeldung", "Passwort", "ok")
             response = back("/")
             response.set_cookie(COOKIE, token, httponly=True, samesite="strict", max_age=SESSION_SECONDS,
-                                secure=bool(cfg["secure_cookie"]))
+                                secure=bool(cfg["tls"] or cfg["secure_cookie"]))
             return response
+        if right is None:
+            message = "Zu viele Fehlversuche - bitte 15 Minuten warten."
         else:
-            failures["count"] += 1
-            if failures["count"] >= MAX_FAILURES:
-                failures["count"], failures["until"] = 0, time.time() + LOCKOUT
             store.log("App-Anmeldung", "Passwort", "abgelehnt")
             message = "Falsches Passwort."
         return templates.TemplateResponse(request, "app_login.html",
                                           {"title": "App-Anmeldung", "flash": message}, status_code=401)
+
+    @app.get("/healthz")
+    def healthz() -> dict[str, bool]:
+        return {"ok": True}
 
     @app.post("/abmelden-app")
     async def app_logout(request: Request) -> Response:
@@ -199,11 +256,14 @@ def create_app() -> FastAPI:  # noqa: C901 - one function holding the routes; ea
         status_now = login.status()
         return page(request, session, "scalable.html", title="Bei Scalable anmelden", login=status_now,
                     prompt=login.prompt(), login_error=login.error() if status_now == "failed" else "",
+                    reauth=reauth(session),
                     scalable=None if status_now == "waiting" else sc.session())
 
     @app.post("/scalable")
     async def scalable_login(request: Request) -> Response:
-        session, _ = await writing(request)
+        session, form = await writing(request)
+        if not await confirmed(request, session, form):
+            return back("/scalable")
         try:
             await run_in_threadpool(login.start, config.load()["read_only"])
         except OSError:
@@ -352,5 +412,73 @@ def create_app() -> FastAPI:  # noqa: C901 - one function holding the routes; ea
     def protocol(request: Request) -> HTMLResponse:
         session = current(request)
         return page(request, session, "protocol.html", title="Protokoll", entries=store.protocol())
+
+    @app.get("/sicherheit", response_class=HTMLResponse)
+    def security(request: Request) -> HTMLResponse:
+        session = current(request)
+        cfg = config.load()
+        ca = tls.describe(ca_file()) if cfg["tls"] else ""
+        return page(request, session, "security.html", title="Sicherheit", locked=crypto.locked(),
+                    passphrase=crypto.passphrase_set(), landlock=sandbox.supported(), tls_on=cfg["tls"],
+                    openssl=ssl.OPENSSL_VERSION, post_quantum=ssl.OPENSSL_VERSION_INFO >= (3, 5), ca=ca,
+                    reauth=reauth(session))
+
+    @app.get("/ca.crt")
+    def ca_certificate(request: Request) -> Response:
+        current(request)
+        path = ca_file()
+        if not path.is_file():
+            raise HTTPException(404)
+        return Response(path.read_bytes(), media_type="application/x-x509-ca-cert",
+                        headers={"Content-Disposition": 'attachment; filename="momentum-ca.crt"'})
+
+    @app.post("/sicherheit/entsperren")
+    async def unlock(request: Request) -> Response:
+        session, form = await writing(request)
+
+        def attempt() -> bool | None:
+            with throttle.attempt(request.client.host if request.client else "") as state:
+                if not state:
+                    return None
+                state[0] = crypto.unlock(form.get("passphrase", ""))
+                return state[0]
+
+        right = await run_in_threadpool(attempt)
+        if right:
+            store.log("Sicherheit", "Entsperren", "ok")
+            session.say("Entsperrt.")
+            return back("/")
+        store.log("Sicherheit", "Entsperren", "abgelehnt")
+        session.say("Die Passphrase stimmt nicht." if right is False else
+                    "Zu viele Fehlversuche - bitte 15 Minuten warten.", True)
+        return back("/sicherheit")
+
+    @app.post("/sicherheit/sperren")
+    async def lock(request: Request) -> Response:
+        session, _ = await writing(request)
+        crypto.lock()
+        previews.clear()
+        store.log("Sicherheit", "Sperren", "ok")
+        session.say("Gesperrt.")
+        return back("/sicherheit")
+
+    @app.post("/sicherheit/passphrase")
+    async def passphrase(request: Request) -> Response:
+        session, form = await writing(request)
+        if not await confirmed(request, session, form):
+            return back("/sicherheit")
+        new = form.get("new", "")
+        remove = form.get("remove") == "ja"
+        if not remove and new != form.get("again", ""):
+            session.say("Die beiden Eingaben sind nicht gleich.", True)
+            return back("/sicherheit")
+        try:
+            await run_in_threadpool(crypto.set_passphrase, None if remove else new)
+        except ValueError as error:
+            session.say(str(error), True)
+            return back("/sicherheit")
+        store.log("Sicherheit", "Passphrase", "entfernt" if remove else "gesetzt")
+        session.say("Passphrase entfernt." if remove else "Passphrase gespeichert. Ohne sie sind die Daten verloren.")
+        return back("/sicherheit")
 
     return app

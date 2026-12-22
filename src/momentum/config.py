@@ -1,4 +1,4 @@
-"""config.json (parameters and the app password's hash) and the data directory."""
+"""config.json (parameters) and the data directory."""
 
 from __future__ import annotations
 
@@ -21,11 +21,13 @@ DEFAULTS: dict[str, Any] = {
     "public_url": "",
     "read_only": False,
     "bind": "0.0.0.0",  # noqa: S104 - reachable in the home network; allowed_networks filters the clients
-    "port": 8000,
+    "port": 8443,
+    "redirect_port": 8000,  # plain HTTP, only forwards to HTTPS; 0 = off
+    "tls": True,  # false only behind a reverse proxy that does HTTPS
+    "allowed_hosts": [],  # further names the app answers to (IP addresses always)
     "allowed_networks": ["127.0.0.0/8", "::1/128", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
                          "100.64.0.0/10", "fc00::/7", "fe80::/10"],
     "secure_cookie": False,
-    "password_hash": "",
 }
 
 
@@ -57,11 +59,3 @@ def check_password(password: str, stored: str) -> bool:
         return hmac.compare_digest(hash_password(password, base64.b64decode(salt)), stored)
     except ValueError:
         return False
-
-
-def set_password(password: str) -> None:
-    """Write the hash into config.json, keeping every other setting (the file keeps its owner and mode)."""
-    path = config_path()
-    own = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
-    own["password_hash"] = hash_password(password)
-    path.write_text(json.dumps(own, indent=2) + "\n", encoding="utf-8")

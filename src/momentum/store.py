@@ -1,7 +1,8 @@
-"""state.json, plan.json and the protocol. Web app and monthly timer share them, so writes take a file lock."""
+"""State, plan, protocol and the app password, encrypted (crypto.py). Web app and monthly timer share them."""
 
 from __future__ import annotations
 
+import base64
 import fcntl
 import json
 import os
@@ -10,62 +11,100 @@ from contextlib import contextmanager
 from datetime import datetime
 from typing import Any
 
-from . import config
+from . import config, crypto
+from .redact import redact
 
 
 @contextmanager
 def locked(name: str = "state") -> Iterator[None]:
-    with open(config.data_dir() / f"{name}.lock", "a") as handle:
+    with open(config.data_dir() / f"{name}.lock", "a", opener=lambda p, f: os.open(p, f, 0o600)) as handle:
         fcntl.flock(handle, fcntl.LOCK_EX)
         yield
 
 
 def _read(name: str) -> Any:
-    path = config.data_dir() / name
+    path = config.data_dir() / f"{name}.enc"
     # A damaged file raises: starting over with an empty state would forget which positions are the bot's.
-    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+    if not path.exists():
+        return None
+    return json.loads(crypto.unseal(crypto.data_key(), path.read_bytes(), name))
 
 
 def _write(name: str, value: Any) -> None:
-    path = config.data_dir() / name
-    tmp = path.with_suffix(".tmp")
-    with open(tmp, "w", encoding="utf-8", opener=lambda p, f: os.open(p, f, 0o600)) as handle:
-        json.dump(value, handle, indent=2, ensure_ascii=False)
-        handle.flush()
-        os.fsync(handle.fileno())
-    os.replace(tmp, path)
+    blob = crypto.seal(crypto.data_key(), json.dumps(value, ensure_ascii=False).encode(), name)
+    crypto.write_atomic(config.data_dir() / f"{name}.enc", blob)
 
 
 def load_state() -> dict[str, Any]:
     # managed: positions the bot bought; blocked: orders sent or unclear; isins: ticker -> ISIN
     return {"managed": {}, "isins": {}, "blocked": {}, "access": None, "last_execution": None} | (
-        _read("state.json") or {})
+        _read("state") or {})
 
 
 def save_state(state: dict[str, Any]) -> None:
-    _write("state.json", state)
+    _write("state", state)
 
 
 def load_plan() -> dict[str, Any] | None:
-    plan: dict[str, Any] | None = _read("plan.json")
+    plan: dict[str, Any] | None = _read("plan")
     return plan
 
 
 def save_plan(plan: dict[str, Any]) -> None:
-    _write("plan.json", plan)
+    _write("plan", plan)
 
 
 def log(action: str, command: str, result: str) -> None:
-    entry = {"time": datetime.now().isoformat(timespec="seconds"), "action": action, "command": command,
-             "result": result[:2000]}
-    with open(config.data_dir() / "protocol.jsonl", "a", encoding="utf-8",
-              opener=lambda p, f: os.open(p, f, 0o600)) as handle:
-        handle.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    entry = {"time": datetime.now().isoformat(timespec="seconds"), "action": redact(action),
+             "command": redact(command), "result": redact(result)[:2000]}
+    line = base64.b64encode(crypto.seal(crypto.host_key(), json.dumps(entry, ensure_ascii=False).encode(),
+                                        "protocol"))
+    with open(config.data_dir() / "protocol.enc", "ab", opener=lambda p, f: os.open(p, f, 0o600)) as handle:
+        handle.write(line + b"\n")
 
 
 def protocol(limit: int = 200) -> list[dict[str, str]]:
-    path = config.data_dir() / "protocol.jsonl"
+    path = config.data_dir() / "protocol.enc"
     if not path.exists():
         return []
-    lines = path.read_text(encoding="utf-8").splitlines()[-limit:]
-    return [json.loads(line) for line in reversed(lines)]
+    lines = path.read_bytes().splitlines()[-limit:]
+    key = crypto.host_key()
+    return [json.loads(crypto.unseal(key, base64.b64decode(line), "protocol")) for line in reversed(lines)]
+
+
+def auth() -> dict[str, Any]:
+    """The app password's hash and the session generation (host tier: needed to log in while locked)."""
+    path = config.data_dir() / "auth.enc"
+    if not path.exists():
+        return {"password_hash": "", "generation": 0}
+    found: dict[str, Any] = json.loads(crypto.unseal(crypto.host_key(), path.read_bytes(), "auth"))
+    return found
+
+
+def save_auth(value: dict[str, Any]) -> None:
+    crypto.write_atomic(config.data_dir() / "auth.enc",
+                        crypto.seal(crypto.host_key(), json.dumps(value).encode(), "auth"))
+
+
+def set_password(password: str) -> None:
+    """A new password ends every open session (generation)."""
+    with locked("auth"):
+        save_auth({"password_hash": config.hash_password(password), "generation": auth()["generation"] + 1})
+
+
+def migrate() -> None:
+    """Encrypt what version 0.1.0 stored readable; safe to run again."""
+    data = config.data_dir()
+    for name in ("state", "plan"):
+        old = data / f"{name}.json"
+        if old.exists():
+            _write(name, json.loads(old.read_text(encoding="utf-8")))
+            old.unlink()
+    old = data / "protocol.jsonl"
+    if old.exists():
+        for line in old.read_text(encoding="utf-8").splitlines():
+            entry = json.loads(line)
+            log(entry["action"], entry["command"], entry["result"])
+        old.unlink()
+    if (config.load().get("password_hash")) and not auth()["password_hash"]:
+        save_auth({"password_hash": config.load()["password_hash"], "generation": 1})
