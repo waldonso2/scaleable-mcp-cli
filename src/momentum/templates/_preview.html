@@ -1,0 +1,11 @@
+<p>Befehl: <code>sc {{ preview.args|join(" ") }}</code></p>
+{% for section in sections %}
+<h2>{{ section.title }}</h2>
+<table>
+<caption class="sr-only">{{ section.title }}</caption>
+<thead><tr><th scope="col">Angabe</th><th scope="col">Wert</th></tr></thead>
+<tbody>{% for f in section.fields %}<tr><td data-label="Angabe">{{ f.label }}</td><td data-label="Wert">{{ f.value|plain }}</td></tr>{% endfor %}</tbody>
+</table>
+{% endfor %}
+<details{% if not batch %} open{% endif %}><summary>Vollständige Antwort der Scalable CLI (unverändert)</summary><pre tabindex="0">{{ preview.data|pretty }}</pre></details>
+

@@ -65,15 +65,6 @@ def save_models(value: dict[str, Any]) -> None:
     _write("models", value)
 
 
-def load_backtest() -> dict[str, Any] | None:
-    found: dict[str, Any] | None = _read("backtest")
-    return found
-
-
-def save_backtest(value: dict[str, Any]) -> None:
-    _write("backtest", value)
-
-
 def load_plan() -> dict[str, Any] | None:
     plan: dict[str, Any] | None = _read("plan")
     return plan

@@ -132,6 +132,42 @@ def confirm(session: str, key: str, acknowledged: bool, previews: dict[str, Prev
         return _finish(found, args, "sent", f"Order-ID {order_id}", order_id)
 
 
+def preview_batch(session: str, selected: list[tuple[str, str]], previews: dict[str, Preview]) -> list[str]:
+    """A preview for every ticked (side, ISIN), in the order of the list: sales first. Returns what failed."""
+    for key in [k for k, p in list(previews.items()) if p.session == session]:
+        del previews[key]  # the page confirming them shows exactly this selection
+    problems = []
+    for side, isin in selected:
+        try:
+            preview(session, find(isin, side), previews)
+        except OrderError as error:
+            problems.append(f"{isin}: {error}")
+            if sc.pause_left():
+                problems.append("Abfragelimit erreicht - die restlichen Vorschauen später anfordern.")
+                break
+    return problems
+
+
+def confirm_batch(session: str, keys: list[str], acknowledged: set[str], previews: dict[str, Preview]
+                  ) -> tuple[int, str]:
+    """Send the ticked previews one after the other, each once. Stops at the first that is not clearly sent."""
+    for key in keys:  # all of them must be fine before the first one is sent
+        found = previews.get(key)
+        if found is None or found.session != session or time.time() >= found.expires:
+            raise OrderError("Eine Vorschau ist ungültig oder abgelaufen - bitte alle neu anfordern.")
+        if found.needs_ack and key not in acknowledged:
+            raise OrderError(f"{found.order['name']}: bitte zuerst die Angemessenheitswarnung bestätigen.")
+    for sent, key in enumerate(keys):
+        name = previews[key].order["name"] if key in previews else "Order"
+        try:
+            status = confirm(session, key, key in acknowledged, previews)
+        except OrderError as error:
+            return sent, f"{name}: {error}"
+        if status == "unclear":
+            return sent, f"{name}: Ergebnis UNKLAR - bitte in der Scalable-App prüfen. Nicht erneut ausführen!"
+    return len(keys), ""
+
+
 def _register(order: dict[str, Any], shares: str) -> None:
     """Before sending: note what was there before, and block the stock. A crash leaves it `unclear`."""
     isin = order["isin"]

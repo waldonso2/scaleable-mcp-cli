@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.10
+
+- Orders lassen sich gesammelt freigeben: unter *Plan* ankreuzen, alle Vorschauen auf einer Seite ansehen, dann
+  einzeln anhaken oder „Alle freigeben“. Gesendet wird nacheinander (Verkäufe zuerst), bei der ersten
+  fehlgeschlagenen oder unklaren Order wird abgebrochen.
+- Die Seite *Backtest* entfällt. Die Backtest-Werte aus den Modelldateien stehen weiter unter *Modelle*.
+
 ## 0.2.9
 
 - Die Depot-Auswahl und die Scalable-Anmeldung liegen jetzt unter *Einstellungen* (der Menüpunkt *Anmelden*
