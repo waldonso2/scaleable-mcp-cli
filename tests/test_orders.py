@@ -5,7 +5,7 @@ from decimal import Decimal
 
 import pytest
 
-from momentum import config, ledger, orders, plan, sc, store
+from momentum import ledger, orders, plan, sc, store
 
 from .conftest import ISINS, etf
 
@@ -14,7 +14,7 @@ AAA = ISINS["AAA"]
 
 @pytest.fixture
 def ready(world):
-    plan.compute(config.load())
+    plan.compute(plan.params())
     previews: dict[str, orders.Preview] = {}
     return world, previews, orders.preview("s1", orders.find(AAA, "buy"), previews)
 
@@ -94,7 +94,7 @@ def test_no_sale_without_bot_shares(ready):
 
 def test_buy_then_sell_keeps_the_private_shares(world):
     world.holdings(etf(), {"isin": AAA, "name": "Alpha", "quantity": 3, "valuation": 300.0, "pending_quantity": 0})
-    plan.compute(config.load())
+    plan.compute(plan.params())
     previews: dict[str, orders.Preview] = {}
     orders.confirm("s1", orders.preview("s1", orders.find(AAA, "buy"), previews), False, previews)
     settle()
@@ -104,7 +104,7 @@ def test_buy_then_sell_keeps_the_private_shares(world):
 
 
 def test_warning_needs_acknowledgement(world):
-    plan.compute(config.load())
+    plan.compute(plan.params())
     world.mode("ack")
     previews: dict[str, orders.Preview] = {}
     key = orders.preview("s1", orders.find(AAA, "buy"), previews)

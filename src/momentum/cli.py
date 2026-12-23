@@ -11,20 +11,27 @@ import ssl
 import subprocess
 import sys
 import threading
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from . import backup, config, crypto, guard, notify, plan, sc, store, strategy, tls
 
 
-def monthly_plan() -> int:
+def daily_run() -> int:
+    """The timer, every morning: check the trailing stops, and on a new month compute the plan."""
     cfg = config.load()
     if crypto.locked():
-        notify.send(cfg, "Monatsplan: die Daten sind gesperrt. Bitte die Passphrase eingeben und den Plan berechnen.")
+        notify.send(cfg, "Die Daten sind gesperrt. Bitte die Passphrase eingeben und den Plan berechnen.")
         return 0
+    params = plan.params()
     try:
         with store.locked("plan"):
-            result = plan.compute(plan.params())
+            if hit := plan.check_stops(params):
+                notify.send(cfg, f"Trailing-Stop ausgelöst: {', '.join(hit)}. Bitte abgleichen und Verkauf freigeben.")
+            if str((store.load_plan() or {}).get("date") or "")[:7] == datetime.now().strftime("%Y-%m"):
+                return 0
+            result = plan.compute(params)
     except sc.ScError as error:
         # The ranking is saved; the usual case on the 1st is an expired session.
         text = ("Neuer Monatsplan: bitte bei Scalable anmelden und „Mit Depot abgleichen“."
@@ -33,8 +40,8 @@ def monthly_plan() -> int:
         notify.send(cfg, text)
         return 0 if error.code in sc.RELOGIN else 1
     except (strategy.MarketError, OSError, ValueError) as error:
-        store.log("Plan", "Monatsplan", f"fehlgeschlagen: {error}")
-        notify.send(cfg, f"Monatsplan fehlgeschlagen: {error}")
+        store.log("Plan", "Täglicher Lauf", f"fehlgeschlagen: {error}")
+        notify.send(cfg, f"Täglicher Lauf fehlgeschlagen: {error}")
         return 1
     orders = result["orders"] or []
     sells = sum(o["side"] == "sell" for o in orders)
@@ -153,7 +160,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     command = args.command
     if command == "plan":
-        return monthly_plan()
+        return daily_run()
     if command == "discover":
         return discover()
     if command == "notify-test":

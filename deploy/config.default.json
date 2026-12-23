@@ -1,9 +1,4 @@
 {
-  "start_capital_eur": 5000,
-  "top_n": 20,
-  "lookback_days": 182,
-  "max_weight": 0.13,
-  "min_trade_eur": 25,
   "notify_url": "",
   "public_url": "",
   "read_only": false,

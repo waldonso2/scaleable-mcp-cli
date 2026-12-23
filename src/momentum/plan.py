@@ -6,11 +6,11 @@ import math
 import re
 import time
 from collections.abc import Callable
-from datetime import datetime
+from datetime import date, datetime
 from decimal import ROUND_DOWN, Decimal
 from typing import Any
 
-from . import config, ledger, sc, store, strategy
+from . import config, ledger, profiles, sc, store, strategy
 
 _LEGAL = {"inc", "corp", "corporation", "company", "co", "plc", "ltd", "limited", "holdings", "holding", "group",
           "the", "and", "nv", "sa", "ag", "class"}
@@ -86,8 +86,64 @@ def bot_positions(state: dict[str, Any], held: dict[str, dict[str, Any]]) -> dic
 
 
 def params() -> dict[str, Any]:
-    """config.json, overridden by what was set on the page Einstellungen."""
-    return config.load() | store.load_settings()
+    """config.json, the active model's rules, and what was set on the page Einstellungen."""
+    key = profiles.active_key()
+    model = profiles.every()[key]
+    cfg = config.load() | profiles.params(model) | {"model": key, "model_label": model["label"]}
+    if "fractional_sells" in (own := store.load_settings()):
+        cfg["fractional_sells"] = own["fractional_sells"]
+    return cfg
+
+
+def due(cfg: dict[str, Any], state: dict[str, Any], today: date) -> bool:
+    """Is this a rebalancing date? The first one, then every N months; for a week it stays one, to finish it."""
+    last = state.get("rebalanced")
+    if not last:
+        return True
+    before = date.fromisoformat(last)
+    months = (today.year - before.year) * 12 + today.month - before.month
+    return (today - before).days <= 7 or months >= int(cfg.get("rebalance_months", 1))
+
+
+def next_rebalance(cfg: dict[str, Any], state: dict[str, Any]) -> str:
+    if not state.get("rebalanced"):
+        return ""
+    month = strategy.months_before(date.fromisoformat(state["rebalanced"]).replace(day=1),
+                                   -int(cfg.get("rebalance_months", 1)))
+    return month.strftime("%m.%Y")
+
+
+def check_stops(cfg: dict[str, Any]) -> list[str]:
+    """Trailing stop on daily closes in euros. Needs no Scalable session; returns the newly triggered names."""
+    if not cfg.get("trailing"):
+        return []
+    state = store.load_state()
+    open_positions = {i: e for i, e in state["managed"].items()
+                      if Decimal(e.get("shares", "0")) > 0 and i not in state["stops"]}
+    if not open_positions:
+        return []
+    today = datetime.now().date()
+    since = {i: date.fromisoformat(e.get("since") or today.isoformat()) for i, e in open_positions.items()}
+    rates = strategy.eur_rates(min(since.values()))
+    triggered: dict[str, dict[str, Any]] = {}
+    for isin, entry in open_positions.items():
+        closes = [c for d, c in strategy.closes_eur(entry["ticker"], since[isin], rates) if d >= since[isin]]
+        if not closes:
+            store.log("Trailing-Stop", entry["ticker"], "kein Kurs - heute nicht geprüft")
+        elif closes[-1] <= max(closes) * (1 - float(cfg["trail_distance"])):
+            triggered[isin] = {"date": today.isoformat(), "name": entry["name"],
+                               "drop": 1 - closes[-1] / max(closes)}
+    with store.locked():
+        state = store.load_state()
+        state["stops"] |= triggered
+        for entry in state["managed"].values():
+            entry.setdefault("since", today.isoformat())
+        store.save_state(state)
+        if triggered and (current := store.load_plan()):
+            store.save_plan(current | {"orders": None, "reconciled": None})
+    for stop in triggered.values():
+        store.log("Trailing-Stop", stop["name"], f"ausgelöst, {stop['drop']:.1%} unter dem Hoch")
+    return [stop["name"] for stop in triggered.values()]
 
 
 def threshold(cfg: dict[str, Any], target: float) -> float:
@@ -124,48 +180,117 @@ def buy_shares(cfg: dict[str, Any], wanted: list[dict[str, Any]], available: flo
 
 
 def orders(cfg: dict[str, Any], targets: list[dict[str, Any]], positions: dict[str, dict[str, Any]],
-           capital: float, prices: dict[str, float], cash: float,
-           buying: bool = True) -> tuple[list[dict[str, Any]], list[str]]:
-    """Sells first, then buys, plus what could not be bought and why. Only the bot's positions are ever sold."""
+           capital: float, prices: dict[str, float], cash: float, buying: bool = True, rebalancing: bool = True,
+           stops: frozenset[str] = frozenset()) -> tuple[list[dict[str, Any]], list[str]]:
+    """Sells first, then buys, plus what could not be bought and why. Only the bot's positions are ever sold.
+    Outside a rebalancing date nothing is sold but a triggered stop; `buying` then means the month-end top-up."""
     wanted = {t["isin"]: t for t in targets if t["isin"]}
-    unresolved = any(not t["isin"] for t in targets)
-    sells: list[dict[str, Any]] = []
+    sells = _sells(cfg, targets, wanted, positions, capital, rebalancing, stops)
+    sold = {s["isin"]: s["eur"] for s in sells}
+    buys, notes = _candidates(cfg, wanted, positions, capital, prices, stops | frozenset(sold)) if buying else ([], [])
+    fee = float(cfg.get("order_fee_eur", 0))
+    if cfg.get("hold_unchanged"):
+        counts = _buy_down(cfg, buys, wanted, positions, capital - fee * len(sells), prices,
+                           cash + sum(sold.values()) - fee * len(sells), stops | frozenset(sold)) if buying else {}
+    else:
+        counts = buy_shares(cfg, buys, cash + sum(sold.values()), capital)
+    bought = []
+    for isin, target in wanted.items():
+        count = counts.get(isin, 0)
+        if count:
+            bought.append({"side": "buy", "isin": isin, "ticker": target["ticker"], "name": target["name"],
+                           "shares": str(count), "eur": round(count * prices[isin], 2),
+                           "reason": "Restgeld" if isin in positions else "neu in der Auswahl"
+                           if cfg.get("hold_unchanged") else "unter Zielgewicht"})
+    for item in buys:
+        if not counts.get(item["isin"]):
+            notes.append(f"{item['ticker']}: 1 Stück kostet {item['price']:.2f} €, offen sind "
+                         f"{item['target'] - item['value']:.2f} € - nicht gekauft.")
+    return sells + bought, notes
+
+
+def _sells(cfg: dict[str, Any], targets: list[dict[str, Any]], wanted: dict[str, dict[str, Any]],
+           positions: dict[str, dict[str, Any]], capital: float, rebalancing: bool,
+           stops: frozenset[str]) -> list[dict[str, Any]]:
+    unresolved = {t["ticker"] for t in targets if not t["isin"]}
+    step = Decimal("0.000001") if cfg.get("fractional_sells") else Decimal(1)
+    sells = []
     for isin, pos in positions.items():
-        if isin not in wanted and not (unresolved and pos["ticker"] in {t["ticker"] for t in targets}):
+        target = wanted.get(isin)
+        price = pos["value"] / float(pos["qty"])
+        shares, reason = Decimal(0), ""
+        if isin in stops:
+            shares, reason = pos["qty"], "Trailing-Stop ausgelöst"
+        elif not rebalancing:
+            continue
+        elif target is None and pos["ticker"] not in unresolved:
+            shares, reason = pos["qty"], "nicht mehr in der Auswahl"
+        elif target and cfg.get("trim") and pos["value"] > float(cfg["trim_trigger"]) * capital:
+            keep = Decimal(str(float(cfg["trim_target"]) * capital / price))
+            shares = (pos["qty"] - keep.quantize(step, rounding=ROUND_DOWN)).quantize(step, rounding=ROUND_DOWN)
+            reason = "Kappung"
+        elif target and not cfg.get("hold_unchanged"):
+            goal = capital * target["weight"]
+            if pos["value"] - goal >= threshold(cfg, goal):
+                over = Decimal(str((pos["value"] - goal) / price))
+                shares, reason = min(over, pos["qty"]).quantize(step, rounding=ROUND_DOWN), "über Zielgewicht"
+        if shares > 0:
             sells.append({"side": "sell", "isin": isin, "ticker": pos["ticker"], "name": pos["name"],
-                          "shares": _plain(pos["qty"]), "eur": pos["value"], "reason": "nicht mehr in der Auswahl"})
+                          "shares": _plain(shares), "eur": float(shares) * price, "reason": reason})
+    return sorted(sells, key=lambda s: s["reason"] in ("Kappung", "über Zielgewicht"))  # whole positions first
+
+
+def _candidates(cfg: dict[str, Any], wanted: dict[str, dict[str, Any]], positions: dict[str, dict[str, Any]],
+                capital: float, prices: dict[str, float],
+                excluded: frozenset[str]) -> tuple[list[dict[str, Any]], list[str]]:
     buys: list[dict[str, Any]] = []
     notes: list[str] = []
     for isin, target in wanted.items():
         have = positions.get(isin)
+        if isin in excluded or (have and cfg.get("hold_unchanged")):
+            continue
         goal = capital * target["weight"]
         value = have["value"] if have else 0.0
         limit = threshold(cfg, goal) if have else float(cfg["min_trade_eur"])
-        if have and value - goal >= limit:
-            price = value / float(have["qty"])
-            step = Decimal("0.000001") if cfg.get("fractional_sells") else Decimal(1)
-            shares = min(Decimal(str((value - goal) / price)), have["qty"]).quantize(step, rounding=ROUND_DOWN)
-            if shares > 0:
-                sells.append({"side": "sell", "isin": isin, "ticker": target["ticker"], "name": target["name"],
-                              "shares": _plain(shares), "eur": float(shares) * price, "reason": "über Zielgewicht"})
-        elif buying and goal > value and goal - value >= limit:
-            if isin not in prices:
-                notes.append(f"{target['ticker']}: kein Kurs in Euro - nicht eingeplant.")
-                continue
-            buys.append({"isin": isin, "ticker": target["ticker"], "name": target["name"], "price": prices[isin],
-                         "target": goal, "value": value})
-    counts = buy_shares(cfg, buys, cash + sum(o["eur"] for o in sells), capital)
-    bought = []
-    for item in buys:
-        count = counts[item["isin"]]
+        if goal <= value or goal - value < limit:
+            continue
+        if isin not in prices:
+            notes.append(f"{target['ticker']}: kein Kurs in Euro - nicht eingeplant.")
+            continue
+        buys.append({"isin": isin, "ticker": target["ticker"], "name": target["name"], "price": prices[isin],
+                     "target": goal, "value": value})
+    return buys, notes
+
+
+def _buy_down(cfg: dict[str, Any], buys: list[dict[str, Any]], wanted: dict[str, dict[str, Any]],
+              positions: dict[str, dict[str, Any]], capital: float, prices: dict[str, float], money: float,
+              excluded: frozenset[str]) -> dict[str, int]:
+    """The tested rule: new stocks strongest first, each floor(target / price); then the rest of the money one share
+    at a time to the stock furthest below its target, never above the cap. One order fee per stock."""
+    fee = float(cfg.get("order_fee_eur", 0))
+    counts: dict[str, int] = {}
+    for item in sorted(buys, key=lambda b: -b["target"]):
+        count = max(0, int(min(item["target"], money - fee) // item["price"]))
         if count:
-            bought.append({"side": "buy", "isin": item["isin"], "ticker": item["ticker"], "name": item["name"],
-                           "shares": str(count), "eur": round(count * item["price"], 2),
-                           "reason": "unter Zielgewicht"})
-        else:
-            notes.append(f"{item['ticker']}: 1 Stück kostet {item['price']:.2f} €, offen sind "
-                         f"{item['target'] - item['value']:.2f} € - nicht gekauft.")
-    return sells + bought, notes
+            counts[item["isin"]] = count
+            money -= count * item["price"] + fee
+    while cfg.get("fill"):
+        value = capital - fee * len(counts)
+        ceiling = float(cfg.get("fill_max", 1)) * value
+        gaps = {}
+        for isin, target in wanted.items():
+            if isin in excluded or isin not in prices:
+                continue
+            price, have = prices[isin], positions.get(isin, {}).get("value", 0.0)
+            after = have + (counts.get(isin, 0) + 1) * price
+            if price + (0 if counts.get(isin) else fee) <= money and after <= ceiling:
+                gaps[isin] = value * target["weight"] - (after - price)
+        if not gaps:
+            break
+        isin = max(gaps, key=lambda i: gaps[i])
+        money -= prices[isin] + (0 if counts.get(isin) else fee)
+        counts[isin] = counts.get(isin, 0) + 1
+    return counts
 
 
 def _plain(value: Decimal) -> str:
@@ -230,6 +355,8 @@ def reconcile(cfg: dict[str, Any], plan: dict[str, Any], note: Callable[[str], N
     with store.locked():
         state = store.load_state()
         state["isins"] = cache | state["isins"]
+        state["stops"] = {i: s for i, s in state["stops"].items()
+                          if Decimal(state["managed"].get(i, {}).get("shares", "0")) > 0}
         for isin in [i for i, e in state["managed"].items() if Decimal(e.get("shares", "0")) <= 0]:
             if isin not in ledger.blocked_orders(state):
                 del state["managed"][isin]
@@ -248,8 +375,22 @@ def reconcile(cfg: dict[str, Any], plan: dict[str, Any], note: Callable[[str], N
     # A stock with an order this month is left alone: its open order must not be sent twice.
     open_targets = [t | {"isin": None} if t["isin"] in blocked else t for t in targets]
     free = {i: p for i, p in positions.items() if i not in blocked}
-    plan["orders"], plan["notes"] = orders(cfg, open_targets, free, capital, prices, max(0.0, money - pending),
-                                           not plan.get("market_down"))
+    today = datetime.now().date()
+    rebalancing = bool(plan.get("force")) or due(cfg, state, today)
+    # shortcut: "month end" is the first week of a month; the daily run computes its plan on the first day.
+    topping_up = (not rebalancing and bool(cfg.get("month_end_buy")) and today.day <= 7
+                  and money > float(cfg.get("min_cash_share", 0)) * capital)
+    plan["orders"], plan["notes"] = orders(
+        cfg, open_targets, free, capital, prices, max(0.0, money - pending),
+        (rebalancing or topping_up) and not plan.get("market_down"), rebalancing, frozenset(state["stops"]))
+    plan["kind"] = "rebalance" if rebalancing else "topup" if topping_up else "wait"
+    if rebalancing:
+        for order in plan["orders"]:
+            order["rebalance"] = True
+        if not plan["orders"]:
+            with store.locked():
+                store.save_state(store.load_state() | {"rebalanced": today.isoformat()})
+    plan["next_rebalance"] = next_rebalance(cfg, store.load_state())
     plan["capital"], plan["cash"] = capital, money
     plan["reconciled"] = datetime.now().isoformat(timespec="minutes")
     return plan
@@ -260,7 +401,8 @@ def fresh(plan: dict[str, Any]) -> bool:
     return str(plan.get("reconciled") or "")[:10] == datetime.now().date().isoformat()
 
 
-def compute(cfg: dict[str, Any], note: Callable[[str], None] = lambda text: None) -> dict[str, Any]:
+def compute(cfg: dict[str, Any], note: Callable[[str], None] = lambda text: None,
+            force: bool = False) -> dict[str, Any]:
     """New ranking (about 5 minutes), saved even without a Scalable session, then the depot comparison."""
     ranked = strategy.ranking(cfg, lambda done, total: note(f"Kursdaten {done}/{total}"))
     down = bool(cfg.get("trend_filter")) and not strategy.market_up()
@@ -268,6 +410,7 @@ def compute(cfg: dict[str, Any], note: Callable[[str], None] = lambda text: None
     held = {e.get("ticker", "") for e in state["managed"].values() if Decimal(e.get("shares", "0")) > 0}
     plan: dict[str, Any] = {"date": datetime.now().isoformat(timespec="minutes"), "market_down": down,
                             "targets": strategy.select(ranked, held, cfg), "orders": None, "notes": [],
+                            "model": cfg.get("model_label", ""), "force": force,
                             "reconciled": None}
     store.save_plan(plan)
     plan = reconcile(cfg, plan, note)

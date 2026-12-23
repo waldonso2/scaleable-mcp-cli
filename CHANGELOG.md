@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.6
+
+- Neue Seite *Modelle*: die Profile Aggressiv, Normal (Standard) und Defensiv mit allen Regeln und Backtest-Werten
+  nebeneinander; wechseln, ändern, kopieren, eigene aus JSON importieren.
+- Neue Regeln: höchstens N Werte je Branche, Rebalancing alle N Monate, gehaltene Werte unverändert, Kappung,
+  Restgeld, Nachkauf am Monatsende, Trailing-Stop (täglich geprüft, Verkauf nur nach Freigabe).
+- Das Momentum wird in Euro gerechnet. Der Container läuft dafür täglich um 08:00 statt nur am 1.
+- Die bisherigen Strategie-Einstellungen (und die Regel-Schlüssel in `config.json`) entfallen; es gilt „Normal“.
+
 ## 0.2.5
 
 - Proxmox-Installation brach mit „momentum: command not found“ ab: `pct exec` sucht nicht in `/usr/local/bin`.

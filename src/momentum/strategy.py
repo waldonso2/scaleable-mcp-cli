@@ -1,7 +1,9 @@
-"""S&P 500 top N by 6-month price return, weighted by strength, capped per stock."""
+"""S&P 500 top N by price return in euros, weighted by strength, capped per stock and per sector."""
 
 from __future__ import annotations
 
+import bisect
+import calendar
 import csv
 import io
 import json
@@ -9,7 +11,8 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
+from datetime import time as time_of_day
 from typing import Any
 
 CONSTITUENTS = "https://raw.githubusercontent.com/datasets/s-and-p-500-companies/main/data/constituents.csv"
@@ -35,9 +38,10 @@ def http(url: str) -> str:
     raise MarketError("unreachable")
 
 
-def constituents() -> dict[str, str]:
+def constituents() -> dict[str, tuple[str, str]]:
+    """{ticker: (name, GICS sector)}."""
     rows = csv.DictReader(io.StringIO(http(CONSTITUENTS)))
-    return {row["Symbol"]: row["Security"] for row in rows}
+    return {row["Symbol"]: (row["Security"], row.get("GICS Sector") or "") for row in rows}
 
 
 def series(ticker: str, since: int, interval: str = "1d") -> list[tuple[int, float]]:
@@ -52,13 +56,45 @@ def series(ticker: str, since: int, interval: str = "1d") -> list[tuple[int, flo
     return [(t, float(c)) for t, c in zip(stamps, closes, strict=False) if c]
 
 
-def momentum(ticker: str, lookback_days: int, skip_days: int = 0) -> float | None:
-    """Total return from `lookback_days` ago to `skip_days` ago, None without enough history."""
-    now = datetime.now()
-    start, end = now - timedelta(days=lookback_days), now - timedelta(days=skip_days)
-    points = series(ticker, int((start - timedelta(days=10)).timestamp()))
-    base = [c for t, c in points if datetime.fromtimestamp(t) <= start]
-    last = [c for t, c in points if not skip_days or datetime.fromtimestamp(t) <= end]
+def months_before(day: date, months: int) -> date:
+    year, month = divmod(day.year * 12 + day.month - 1 - months, 12)
+    return date(year, month + 1, min(day.day, calendar.monthrange(year, month + 1)[1]))
+
+
+def in_euros(points: list[tuple[int, float]], rates: list[tuple[int, float]]) -> list[tuple[date, float]]:
+    """Dollar closes divided by the dollar price of a euro of that day (or the last one before)."""
+    days = [datetime.fromtimestamp(t).date() for t, _ in rates]
+    out = []
+    for stamp, close in points:
+        day = datetime.fromtimestamp(stamp).date()
+        found = bisect.bisect_right(days, day)
+        if found:
+            out.append((day, close / rates[found - 1][1]))
+    return out
+
+
+def eur_rates(since: date) -> list[tuple[int, float]]:
+    rates = series("EURUSD=X", int(datetime.combine(since - timedelta(days=10), time_of_day()).timestamp()))
+    if not rates:
+        raise MarketError("Kein Euro-Dollar-Kurs - keine Berechnung.")
+    return rates
+
+
+def closes_eur(ticker: str, since: date, rates: list[tuple[int, float]]) -> list[tuple[date, float]]:
+    start = int(datetime.combine(since - timedelta(days=10), time_of_day()).timestamp())
+    return in_euros(series(ticker, start), rates)
+
+
+def momentum(ticker: str, months: int, skip_last_month: bool, rates: list[tuple[int, float]]) -> float | None:
+    """Return in euros over `months` months up to the last close, None without enough history."""
+    points = closes_eur(ticker, months_before(datetime.now().date(), months + 1), rates)
+    if not points:
+        return None
+    day = points[-1][0]
+    start = months_before(day, months)
+    end = months_before(day, 1) if skip_last_month else day
+    base = [c for d, c in points if d <= start]
+    last = [c for d, c in points if d <= end]
     return last[-1] / base[-1] - 1 if base and last else None
 
 
@@ -88,9 +124,11 @@ def ranking(cfg: dict[str, Any],
             progress: Callable[[int, int], None] = lambda done, total: None) -> list[dict[str, Any]]:
     """Every stock of the index with its momentum, strongest first."""
     names = constituents()
+    months = int(cfg["lookback_months"])
+    rates = eur_rates(months_before(datetime.now().date(), months + 1))
     returns: dict[str, float] = {}
     for number, ticker in enumerate(names, 1):
-        value = momentum(ticker, int(cfg["lookback_days"]), int(cfg.get("skip_days", 0)))
+        value = momentum(ticker, months, bool(cfg.get("skip_last_month")), rates)
         if value is not None:
             returns[ticker] = value
         progress(number, len(names))
@@ -98,16 +136,22 @@ def ranking(cfg: dict[str, Any],
     if not names or len(returns) < MIN_COVERAGE * len(names):
         raise MarketError(f"Nur für {len(returns)} von {len(names)} Aktien Kursdaten erhalten - kein Plan erstellt.")
     order = sorted(returns, key=lambda t: -returns[t])
-    return [{"ticker": t, "name": names[t], "mom": returns[t], "rank": rank} for rank, t in enumerate(order, 1)]
+    return [{"ticker": t, "name": names[t][0], "sector": names[t][1], "mom": returns[t], "rank": rank}
+            for rank, t in enumerate(order, 1)]
 
 
 def select(ranked: list[dict[str, Any]], held: set[str], cfg: dict[str, Any]) -> list[dict[str, Any]]:
-    """The top stocks with their weights. Held stocks stay until they drop below `sell_rank` (less turnover);
-    the free places go to the strongest others."""
-    top_n = int(cfg["top_n"])
-    keep = max(top_n, int(cfg.get("sell_rank", top_n)))
-    chosen = [r for r in ranked[:keep] if r["ticker"] in held][:top_n]
-    chosen += [r for r in ranked if r not in chosen][: top_n - len(chosen)]
+    """The top stocks with their weights, at most `max_per_sector` of one sector. Held stocks stay until they drop
+    below `sell_rank` (less turnover); the free places go to the strongest others."""
+    top_n, limit = int(cfg["top_n"]), int(cfg.get("max_per_sector", 0))
+    keep = max(top_n, int(cfg.get("sell_rank", 0)))
+    chosen: list[dict[str, Any]] = []
+    sectors: dict[str, int] = {}
+    for item in [r for r in ranked[:keep] if r["ticker"] in held] + ranked:
+        sector = item.get("sector") or item["ticker"]
+        if len(chosen) < top_n and item not in chosen and (not limit or sectors.get(sector, 0) < limit):
+            chosen.append(item)
+            sectors[sector] = sectors.get(sector, 0) + 1
     chosen.sort(key=lambda r: r["rank"])
     weights = cap_weights({r["ticker"]: max(r["mom"], 1e-6) for r in chosen}, float(cfg["max_weight"]))
     return [r | {"weight": weights[r["ticker"]]} for r in chosen]

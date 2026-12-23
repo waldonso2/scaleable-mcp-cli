@@ -11,18 +11,9 @@ import secrets
 from pathlib import Path
 from typing import Any
 
+# The strategy rules are not here: they belong to the model (profiles.py).
 DEFAULTS: dict[str, Any] = {
-    "start_capital_eur": 5000,
-    "top_n": 20,
-    "lookback_days": 182,
-    "max_weight": 0.13,
-    "min_trade_eur": 25,
-    "sell_rank": 30,  # a stock the bot holds stays until it drops below this rank
-    "band": 0.25,  # no trim or top-up while a position is within this share of its target
-    "skip_days": 0,  # leave the most recent days out of the momentum (e.g. 30 with lookback 365: "12-1")
-    "trend_filter": False,  # no buys while the S&P 500 is below its 200-day average
     "fractional_sells": False,  # trim in fractions of a share (buys are whole shares only, `sc` cannot do more)
-    "order_fee_eur": 0.99,  # per order, only used by the backtest
     "notify_url": "",
     "public_url": "",
     "read_only": False,

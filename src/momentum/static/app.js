@@ -17,3 +17,9 @@ document.addEventListener("submit", (event) => {
   const button = event.target.querySelector("button");
   if (button) setTimeout(() => { button.disabled = true; }, 0);
 });
+// A chosen file fills its text field; nothing is uploaded before the button.
+for (const input of document.querySelectorAll("input[data-into]")) {
+  input.addEventListener("change", async () => {
+    if (input.files[0]) document.getElementById(input.dataset.into).value = await input.files[0].text();
+  });
+}

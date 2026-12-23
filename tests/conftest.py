@@ -15,12 +15,12 @@ import pytest
 import uvicorn
 from fastapi.testclient import TestClient
 
-from momentum import config, plan, sc, store, strategy
+from momentum import plan, profiles, sc, store, strategy
 from momentum.web import create_app
 
 # Every page a user reaches: the browser test (axe, CSP, phone width) and the performance report open each one.
 # "{order}" is replaced by the key of an open preview.
-PAGES = ["/", "/scalable", "/plan", "/order/{order}", "/depot", "/backtest", "/protokoll", "/einstellungen",
+PAGES = ["/", "/scalable", "/plan", "/modelle", "/order/{order}", "/depot", "/backtest", "/protokoll", "/einstellungen",
          "/sicherheit"]
 PHONE = {"width": 375, "height": 740}
 DESKTOP = {"width": 1280, "height": 900}
@@ -51,6 +51,17 @@ class Fake:
         return path.read_text().splitlines() if path.exists() else []
 
 
+# The model the older tests are written for: a top 4 with buffer and tolerance band, rebalanced every month.
+MODEL = {"label": "Test", "auswahl": {"top_n": 4, "verkaufen_ab_rang": 30}, "gewichtung": {"max_gewicht": 0.4},
+         "rebalancing": {"gehaltene_werte_unveraendert": False, "toleranzband": 0.25}, "min_order_eur": 25,
+         "kauf": {"restgeld": {"max_gewicht": 0.4}}}
+
+
+def use_model(**changes: object) -> None:
+    profiles.save({"test": profiles.normalize(MODEL | changes)})
+    profiles.activate("test")
+
+
 def build_world(root: Path) -> Fake:
     """Point the app at `root` and the fake CLI."""
     fake = root / "fake"
@@ -59,8 +70,9 @@ def build_world(root: Path) -> Fake:
     os.environ["MOMENTUM_CONFIG"] = str(root / "config.json")
     os.environ["MOMENTUM_SC"] = str(FAKE_SC)
     os.environ["FAKE_SC_DIR"] = str(fake)
-    Path(os.environ["MOMENTUM_CONFIG"]).write_text(json.dumps({"top_n": 4, "max_weight": 0.4, "tls": False}))
+    Path(os.environ["MOMENTUM_CONFIG"]).write_text(json.dumps({"tls": False}))
     store.set_password(PASSWORD)
+    use_model()
     # The sandbox stays on; the fake CLI additionally needs its interpreter and its control directory.
     sc.SANDBOX_READ[:] = [str(Path(__file__).parents[1]), sys.prefix, sys.base_prefix]
     sc.SANDBOX_WRITE[:] = [str(fake)]
@@ -75,8 +87,9 @@ def build_world(root: Path) -> Fake:
 
 def fake_market(monkeypatch: pytest.MonkeyPatch) -> None:
     returns = {"AAA": 0.8, "BBB": 0.4, "CCC": 0.3, "DDD": 0.1}
-    monkeypatch.setattr(strategy, "constituents", lambda: dict(TICKERS))
-    monkeypatch.setattr(strategy, "momentum", lambda ticker, days, skip=0: returns[ticker])
+    monkeypatch.setattr(strategy, "constituents", lambda: {t: (n, "") for t, n in TICKERS.items()})
+    monkeypatch.setattr(strategy, "momentum", lambda ticker, months, skip, rates: returns[ticker])
+    monkeypatch.setattr(strategy, "eur_rates", lambda since: [(0, 1.0)])
     monkeypatch.setattr(strategy, "PAUSE", 0)
 
 
@@ -126,7 +139,7 @@ def site(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str, object]
     fake_market(patch)
     world = build_world(tmp_path_factory.mktemp("site"))
     world.holdings(etf())
-    cfg = config.load()
+    cfg = plan.params()
     plan.compute(cfg)
     store.save_backtest({"date": "2026-01-01T10:00", "from": "2022-01", "to": "2025-12", "rows": [
         {"name": "Wie eingestellt", "cagr": 0.12, "drawdown": 0.3, "orders": 80.0, "turnover": 2.5}]})

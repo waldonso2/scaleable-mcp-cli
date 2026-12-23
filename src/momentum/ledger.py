@@ -26,9 +26,12 @@ def is_open(entry: dict[str, Any]) -> bool:
 
 
 def blocked_orders(state: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    """Orders that must not be sent again: open ones until resolved, executed ones until the month ends."""
+    """Orders that must not be sent again: open ones until resolved, executed ones until the month ends.
+    One exception: what was bought this month may still be sold when its trailing stop triggers."""
     month = datetime.now().strftime("%Y-%m")
-    return {isin: b for isin, b in state["blocked"].items() if is_open(b) or b["month"] == month}
+    stops = state.get("stops") or {}
+    return {isin: b for isin, b in state["blocked"].items()
+            if is_open(b) or (b["month"] == month and not (b["side"] == "buy" and isin in stops))}
 
 
 def book(state: dict[str, Any], cfg: dict[str, Any], isin: str, side: str, shares: Decimal, eur: Decimal) -> None:
@@ -36,6 +39,8 @@ def book(state: dict[str, Any], cfg: dict[str, Any], isin: str, side: str, share
     entry = state["managed"].get(isin)
     sign = 1 if side == "buy" else -1
     if entry is not None:
+        if side == "buy" and Decimal(entry["shares"]) <= 0:
+            entry["since"] = datetime.now().date().isoformat()  # the trailing stop's high counts from here
         entry["shares"] = str(max(Decimal(0), Decimal(entry["shares"]) + sign * shares))
     state["cash"] = str((before - sign * eur).quantize(Decimal("0.01")))
 

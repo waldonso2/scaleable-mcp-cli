@@ -10,6 +10,13 @@
 </div>
 {% endif %}
 
+<p>Modell: <a href="/modelle">{{ cfg.model_label }}</a></p>
+{% if stops %}<div class="notice bad" role="alert">{% for isin, s in stops.items() %}<p>Trailing-Stop: {{ s.name }} liegt {{ s.drop|pct }} unter dem Hoch seit Kauf ({{ s.date }}).</p>{% endfor %}
+<p>„Mit Depot abgleichen“, dann den Verkauf ansehen und freigeben – am besten zur US-Eröffnung (15:30 Uhr).</p></div>{% endif %}
+{% if plan and plan.kind is defined and plan.kind != "rebalance" %}
+<div class="notice"><p>{% if plan.kind == "topup" %}Kein Rebalancing-Termin: nur Nachkauf.{% else %}Kein Rebalancing-Termin: nichts wird umgeschichtet.{% endif %}{% if plan.next_rebalance %} Nächster Termin: {{ plan.next_rebalance }}.{% endif %}</p>
+{% if not job.running %}<form method="post" action="/plan/neu"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="force" value="ja"><button>Außer der Reihe rebalancieren</button></form>{% endif %}</div>
+{% endif %}
 {% if plan and plan.market_down %}<p class="notice bad" role="alert">Trendfilter: Der S&amp;P 500 liegt unter seinem 200-Tage-Schnitt. Es gibt keine Käufe.</p>{% endif %}
 {% for isin, order in blocked.items() %}
 <div class="notice{% if order.status == 'unclear' %} bad{% endif %}">
