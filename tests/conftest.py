@@ -47,6 +47,9 @@ class Fake:
     def holdings(self, *items: dict[str, object]) -> None:
         (self.dir / "holdings.json").write_text(json.dumps(list(items)))
 
+    def cash(self, balance: str | None, free: str | None) -> None:
+        (self.dir / "cash.json").write_text(json.dumps({"cash_balance": balance, "buying_power_without_credit": free}))
+
     def calls(self) -> list[str]:
         path = self.dir / "calls"
         return path.read_text().splitlines() if path.exists() else []

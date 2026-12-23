@@ -12,7 +12,6 @@ import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime
-from decimal import Decimal
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs
@@ -54,7 +53,7 @@ HEADERS = {
 }
 COOKIE = "momentum_session"
 IDLE_SECONDS, SESSION_SECONDS = 30 * 60, 12 * 3600
-FLAGS = {"fractional_sells": "Teilverkäufe in Bruchstücken (Käufe gehen nur in ganzen Stücken)"}
+
 REAUTH_SECONDS = 10 * 60  # older logins repeat the password before the Scalable login or the passphrase
 MAX_BODY = 4096
 
@@ -111,14 +110,6 @@ class Job:
 
     def note(self, text: str) -> None:
         self.progress = text
-
-
-def _number(text: str, lowest: float, highest: float) -> float | None:
-    try:
-        value = float(text.strip().replace(",", "."))
-    except ValueError:
-        return None
-    return value if lowest <= value <= highest else None
 
 
 def _allowed(address: str, networks: list[str]) -> bool:
@@ -490,10 +481,8 @@ def create_app() -> FastAPI:  # noqa: C901 - one function holding the routes; ea
     @app.get("/einstellungen", response_class=HTMLResponse)
     def settings_page(request: Request) -> HTMLResponse:
         session = current(request)
-        cfg = plan.params()
         state = store.load_state()
-        return page(request, session, "settings.html", title="Einstellungen", flags=FLAGS, cfg=cfg,
-                    cash=float(ledger.cash(state, cfg)), scalable=sc.session(),
+        return page(request, session, "settings.html", title="Einstellungen", cfg=plan.params(), scalable=sc.session(),
                     portfolios=state["portfolios"], portfolio=state["portfolio"])
 
     @app.post("/einstellungen/depots")
@@ -522,33 +511,6 @@ def create_app() -> FastAPI:  # noqa: C901 - one function holding the routes; ea
         else:
             outdate_plan()
             session.say("Depot gewählt - jetzt unter Plan „Mit Depot abgleichen“.")
-        return back("/einstellungen")
-
-    @app.post("/einstellungen")
-    async def settings_save(request: Request) -> Response:
-        session, form = await writing(request)
-        if job.running:
-            session.say("Erst die laufende Berechnung abwarten.", True)
-        else:
-            values = {key: form.get(key) == "ja" for key in FLAGS}
-            store.save_settings(values)
-            outdate_plan()
-            store.log("Einstellungen", "gespeichert", json.dumps(values))
-            session.say("Gespeichert.")
-        return back("/einstellungen")
-
-    @app.post("/einstellungen/kapital")
-    async def capital(request: Request) -> Response:
-        session, form = await writing(request)
-        amount = _number(form.get("amount", ""), -10_000_000, 10_000_000)
-        if not amount:
-            session.say("Bitte einen Betrag eingeben, zum Beispiel 500 oder -250.", True)
-        elif job.running:
-            session.say("Erst die laufende Berechnung abwarten.", True)
-        else:
-            ledger.add_capital(plan.params(), Decimal(str(round(amount, 2))))
-            outdate_plan()
-            session.say("Vermerkt. Jetzt unter Plan „Mit Depot abgleichen“.")
         return back("/einstellungen")
 
     @app.get("/depot", response_class=HTMLResponse)

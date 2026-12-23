@@ -47,15 +47,6 @@ def save_state(state: dict[str, Any]) -> None:
     _write("state", state)
 
 
-def load_settings() -> dict[str, Any]:
-    """What was changed on the page Einstellungen (config.json belongs to root)."""
-    return _read("settings") or {}
-
-
-def save_settings(value: dict[str, Any]) -> None:
-    _write("settings", value)
-
-
 def load_models() -> dict[str, Any]:
     """{active: key, own: {key: model}} (profiles.py)."""
     return _read("models") or {}

@@ -14,18 +14,8 @@
 <form method="post" action="/einstellungen/depots"><input type="hidden" name="csrf" value="{{ csrf }}"><button>{{ "Depotliste neu laden" if portfolios else "Depots von Scalable laden" }}</button></form>
 
 <h2>Kapital</h2>
-<p>Der Bot investiert den Wert seiner Positionen plus sein Guthaben. Guthaben jetzt: <strong>{{ cash|eur }}</strong>.</p>
-<form method="post" action="/einstellungen/kapital" class="actions"><input type="hidden" name="csrf" value="{{ csrf }}">
-<label for="amount">Einzahlen (+) oder entnehmen (−), €</label>
-<input id="amount" name="amount" inputmode="decimal" size="10" required>
-<button>Vermerken</button></form>
-<p><small>Das verschiebt kein Geld bei Scalable, es sagt dem Bot nur, wie viel er verwenden darf. Eine Entnahme zählt ab der nächsten Orderliste; ob dafür verkauft wird, bestimmen die Regeln des Modells.</small></p>
+<p>Der Bot investiert das Guthaben, das Scalable für das Depot nennt, plus den Wert der Positionen, die er selbst gekauft hat. Das Guthaben fragt er vor jeder Orderliste ab; ein Kreditrahmen wird nicht genutzt.</p>
 
 <h2>Strategie</h2>
-<p>Die Regeln stehen beim Modell „{{ cfg.model_label }}“: <a href="/modelle">Modelle ansehen und ändern</a>.</p>
-<form method="post" action="/einstellungen" class="stack"><input type="hidden" name="csrf" value="{{ csrf }}">
-{% for key, label in flags.items() %}
-<label><input type="checkbox" name="{{ key }}" value="ja"{% if cfg[key] %} checked{% endif %}> {{ label }}</label>
-{% endfor %}
-<button>Speichern</button></form>
+<p>Die Regeln stehen beim Modell „{{ cfg.model_label }}“: <a href="/modelle">Modelle ansehen und ändern</a>. Teilverkäufe gibt es nur in ganzen Aktien.</p>
 {% endblock %}

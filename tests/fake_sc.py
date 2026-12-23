@@ -79,6 +79,10 @@ if args[0] == "broker" and (ctl / "portfolios").exists() and "--portfolio-id" no
     saved = cfg / "scalable-cli" / "broker_context.json"
     if not saved.exists():
         fail("error", "Unable to resolve broker portfolio id: multiple portfolios found [pf-1, pf-2].")
+if args[:2] == ["broker", "cash-breakdown"]:
+    money = ctl / "cash.json"
+    wrapped(json.loads(money.read_text()) if money.exists()
+            else {"cash_balance": "5000", "buying_power_without_credit": "5000"})
 if args[0] == "quotes":
     items = []
     for isin in option("--isin").split(","):

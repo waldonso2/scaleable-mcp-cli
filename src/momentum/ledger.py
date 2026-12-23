@@ -1,4 +1,4 @@
-"""What the bot owns: its shares and its cash, booked from what really happened to an order."""
+"""What the bot owns: its shares, booked from what really happened to an order."""
 
 from __future__ import annotations
 
@@ -11,13 +11,6 @@ from . import sc, store
 
 EXECUTED = {"FILLED", "SETTLED"}
 ENDED = {"CANCELLED", "CANCELED", "REJECTED", "EXPIRED", "FAILED"}  # anything else counts as still open
-
-
-def cash(state: dict[str, Any], cfg: dict[str, Any]) -> Decimal:
-    """The bot's own money: capital paid in, minus buys, plus sales. A new bot starts with the start capital."""
-    if state.get("cash") is not None:
-        return Decimal(str(state["cash"]))
-    return Decimal(0) if state["managed"] else Decimal(str(cfg["start_capital_eur"]))
 
 
 def is_open(entry: dict[str, Any]) -> bool:
@@ -34,25 +27,13 @@ def blocked_orders(state: dict[str, Any]) -> dict[str, dict[str, Any]]:
             if is_open(b) or (b["month"] == month and not (b["side"] == "buy" and isin in stops))}
 
 
-def book(state: dict[str, Any], cfg: dict[str, Any], isin: str, side: str, shares: Decimal, eur: Decimal) -> None:
-    before = cash(state, cfg)
+def book(state: dict[str, Any], isin: str, side: str, shares: Decimal) -> None:
     entry = state["managed"].get(isin)
     sign = 1 if side == "buy" else -1
     if entry is not None:
         if side == "buy" and Decimal(entry["shares"]) <= 0:
             entry["since"] = datetime.now().date().isoformat()  # the trailing stop's high counts from here
         entry["shares"] = str(max(Decimal(0), Decimal(entry["shares"]) + sign * shares))
-    state["cash"] = str((before - sign * eur).quantize(Decimal("0.01")))
-
-
-def add_capital(cfg: dict[str, Any], amount: Decimal) -> Decimal:
-    """Pay money into the bot (negative: take it out); the next order list follows."""
-    with store.locked():
-        state = store.load_state()
-        state["cash"] = str((cash(state, cfg) + amount).quantize(Decimal("0.01")))
-        store.save_state(state)
-    store.log("Kapital", f"{amount:+.2f} €", f"Guthaben des Bots: {state['cash']} €")
-    return Decimal(state["cash"])
 
 
 def estimate(entry: dict[str, Any], shares: Decimal) -> Decimal:
@@ -61,7 +42,7 @@ def estimate(entry: dict[str, Any], shares: Decimal) -> Decimal:
     return Decimal(str(entry.get("eur", 0))) * shares / ordered if ordered else Decimal(0)
 
 
-def settle(cfg: dict[str, Any], read: Callable[..., dict[str, Any]]) -> None:
+def settle(read: Callable[..., dict[str, Any]]) -> None:
     """Ask what became of the sent orders and book the executed shares. `read` runs `sc broker`."""
     for isin, entry in store.load_state()["blocked"].items():
         if entry["status"] != "sent" or not is_open(entry) or not entry.get("order_id"):
@@ -86,7 +67,7 @@ def settle(cfg: dict[str, Any], read: Callable[..., dict[str, Any]]) -> None:
             if current is None or not is_open(current):
                 continue
             if shares > 0:
-                book(state, cfg, isin, current["side"], shares, eur)
+                book(state, isin, current["side"], shares)
                 current.update(status="filled", booked=True)
             else:
                 del state["blocked"][isin]  # nothing happened: the stock is free again

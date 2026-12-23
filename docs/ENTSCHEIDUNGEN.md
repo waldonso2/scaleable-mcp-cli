@@ -8,7 +8,7 @@ v1.4.0), nicht aus Versuchen mit einem echten Konto.
 | Punkt | Befund | Folge in der App |
 |---|---|---|
 | Bruchstücke beim Kauf | `--amount` wird auf **ganze Stücke abgerundet** (`market_buy_shares_from_amount`); darunter Fehler `order_size_below_one_share`. | Käufe nach Betrag, der Rest bleibt Guthaben. |
-| Bruchstücke beim Verkauf | `--shares` nimmt Dezimalzahlen; je nach Depot lehnt `sc` mit `trade_fractional_sell_unsupported` ab. **Am echten Konto ungeprüft.** | Teilverkäufe nur in ganzen Stücken; ein Komplettverkauf nimmt genau den Bestand des Bots. |
+| Bruchstücke beim Verkauf | `--shares` nimmt Dezimalzahlen; je nach Depot lehnt `sc` mit `trade_fractional_sell_unsupported` ab. **Am echten Konto ungeprüft.** | Teilverkäufe nur in ganzen Stücken. |
 | Bestätigungs-ID | `data.confirmation.id`, Form `scb1_…` (keine UUID wie im Prototyp angenommen), 15 Minuten, `expires_at_epoch`. | Wird aus der JSON-Antwort gelesen, nie aus Text. |
 | Feldnamen Bestand | `data.result.items[]` mit `isin`, `name`, `quantity`, `valuation`. | Fehlt `items` oder ein Wert: Abbruch statt Raten. |
 | Feldnamen Suche | `data.result.items[]` mit `isin`, `name`, `security_type`; nach ISIN sortiert, also **nicht** nach Relevanz. | „Erster US-Treffer“ (Prototyp) wäre Zufall, siehe unten. |
@@ -53,8 +53,7 @@ Bestätigung je Aktie Name und ISIN in der Vorschau vergleichen.**
 - Signal wie im Prototyp: adjustierter Schlusskurs (Yahoo) gegenüber dem letzten Kurs vor 182 Tagen.
 - Liefern weniger als 90 % der Aktien Kurse, gibt es keinen Plan.
 - Negative Gewinne zählen fast als 0; bei weniger als 8 Aktien kann die 13-%-Grenze Geld übrig lassen.
-- Kapital: je Kalendermonat einmal festgelegt (Wert der Bot-Positionen, sonst Startkapital), damit eine halb
-  ausgeführte Liste nicht schrumpft. Kursgewinne innerhalb des Monats ändern es nicht.
+- Kapital: vor jeder Orderliste das Guthaben bei Scalable plus der Wert der Bot-Positionen.
 
 ## Technik und Sicherheit
 
@@ -84,6 +83,6 @@ Bestätigung je Aktie Name und ISIN in der Vorschau vergleichen.**
 
 - **Ganze Stücke:** `sc broker trade buy` nimmt nur ganze Stückzahlen (auch `--amount` rundet ab). Bruchstück-Käufe
   gäbe es nur über Sparpläne; die laufen zu festen Terminen und passen nicht zu „sehen, dann bestätigen“.
-- **Guthaben:** Der Bot führt sein eigenes Guthaben (`cash`), weil das Verrechnungskonto auch dein privates Geld
-  enthält. Gebucht wird der Betrag, den Scalable zur Ausführung nennt.
+- **Guthaben:** kommt von `sc broker cash-breakdown`: `cash_balance`, ausgegeben wird höchstens
+  `buying_power_without_credit`. Das ganze Guthaben des Depots gilt als Kapital des Bots (Entscheidung des Nutzers).
 - **Puffer und Band** senken die Zahl der Orders. Der Trendfilter ist aus, bis du ihn einschaltest.

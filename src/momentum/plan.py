@@ -124,8 +124,6 @@ def params() -> dict[str, Any]:
     key = profiles.active_key()
     model = profiles.every()[key]
     cfg = config.load() | profiles.params(model) | {"model": key, "model_label": model["label"]}
-    if "fractional_sells" in (own := store.load_settings()):
-        cfg["fractional_sells"] = own["fractional_sells"]
     return cfg
 
 
@@ -247,7 +245,7 @@ def _sells(cfg: dict[str, Any], targets: list[dict[str, Any]], wanted: dict[str,
            positions: dict[str, dict[str, Any]], capital: float, rebalancing: bool,
            stops: frozenset[str]) -> list[dict[str, Any]]:
     unresolved = {t["ticker"] for t in targets if not t["isin"]}
-    step = Decimal("0.000001") if cfg.get("fractional_sells") else Decimal(1)
+    step = Decimal(1)  # partial sales in whole shares only
     sells = []
     for isin, pos in positions.items():
         target = wanted.get(isin)
@@ -346,6 +344,16 @@ def _read(wait: Callable[[float], None], *args: str, call: Callable[..., dict[st
     return call(*args)
 
 
+def balance(wait: Callable[[float], None] = time.sleep) -> tuple[float, float]:
+    """(cash in the account, of it free to buy with) as Scalable names them. A credit line is never used."""
+    data = _read(wait, "cash-breakdown")
+    cash, free = data.get("cash_balance"), data.get("buying_power_without_credit")
+    if cash is None and free is None:  # unknown is not zero
+        raise sc.ScError("no_cash", "Scalable nennt kein Guthaben - keine Orderliste.")
+    account = float(str(cash if cash is not None else free))
+    return max(0.0, account), max(0.0, float(str(free)) if free is not None else account)
+
+
 def quotes(isins: list[str], wait: Callable[[float], None] = time.sleep) -> dict[str, float]:
     """{isin: ask price in EUR} from `sc quotes`; an ISIN without a usable quote is left out."""
     if not isins:
@@ -386,7 +394,7 @@ def reconcile(cfg: dict[str, Any], plan: dict[str, Any], note: Callable[[str], N
             cache.pop(target["ticker"], None)
             target["isin"] = None
     note("Ausführungen prüfen")
-    ledger.settle(cfg, lambda *args: _read(wait, *args))
+    ledger.settle(lambda *args: _read(wait, *args))
     note("Depot lesen")
     held = holdings()
     with store.locked():
@@ -400,8 +408,9 @@ def reconcile(cfg: dict[str, Any], plan: dict[str, Any], note: Callable[[str], N
         store.save_state(state)
     positions = bot_positions(state, held)
     blocked = ledger.blocked_orders(state)
-    money = float(ledger.cash(state, cfg))
-    capital = max(0.0, sum(p["value"] for p in positions.values()) + money)
+    note("Guthaben abfragen")
+    money, spendable = balance(wait)
+    capital = sum(p["value"] for p in positions.values()) + money
     pending = sum(float(b.get("eur", 0)) for b in blocked.values() if ledger.is_open(b) and b["side"] == "buy")
     for target in targets:
         have = positions.get(target["isin"])
@@ -418,7 +427,7 @@ def reconcile(cfg: dict[str, Any], plan: dict[str, Any], note: Callable[[str], N
     topping_up = (not rebalancing and bool(cfg.get("month_end_buy")) and today.day <= 7
                   and money > float(cfg.get("min_cash_share", 0)) * capital)
     plan["orders"], plan["notes"] = orders(
-        cfg, open_targets, free, capital, prices, max(0.0, money - pending),
+        cfg, open_targets, free, capital, prices, max(0.0, min(money - pending, spendable)),
         (rebalancing or topping_up) and not plan.get("market_down"), rebalancing, frozenset(state["stops"]))
     plan["kind"] = "rebalance" if rebalancing else "topup" if topping_up else "wait"
     if rebalancing:

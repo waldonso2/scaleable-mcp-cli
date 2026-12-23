@@ -59,11 +59,12 @@ Gut zu wissen:
 
 - **Käufe nur in ganzen Stücken** - mehr kann `sc` nicht. Die App plant mit den Kursen aus Scalable, rundet so, dass
   möglichst wenig Geld übrig bleibt, und nennt Aktien, von denen ein Stück mehr kostet als ihr Zielbetrag.
-  Teilverkäufe können auf Wunsch Bruchstücke nutzen.
+  Teilverkäufe gehen nur in ganzen Stücken.
 - **Fremde Bestände** (ETFs, selbst gekaufte Aktien) verkauft der Bot nie. Er verkauft höchstens so viele Stücke,
   wie er selbst gekauft hat. Grenzen davon stehen in [ENTSCHEIDUNGEN](docs/ENTSCHEIDUNGEN.md#eigentum).
-- **Kapital ist flexibel:** Start mit dem Startkapital des Modells; unter *Einstellungen* jederzeit einzahlen oder
-  entnehmen. Investiert wird der Wert der Bot-Positionen plus das Guthaben des Bots.
+- **Kapital:** Vor jeder Orderliste fragt der Bot das Guthaben des Depots bei Scalable ab und investiert es zusammen
+  mit dem Wert seiner eigenen Positionen - **also alles, was dort an Geld liegt** (ohne Kreditrahmen). Was der Bot
+  nicht anlegen soll, gehört nicht auf dieses Konto. Teilverkäufe gibt es nur in ganzen Aktien.
 - **Ausführung:** Eine gesendete Order zählt erst, wenn Scalable sie als ausgeführt meldet; „Mit Depot abgleichen“
   prüft das. Offene Orders werden nicht noch einmal angeboten.
 - Die Orderliste gilt nur am Tag des Depotabgleichs.
@@ -90,13 +91,12 @@ zufälligen Depots verglichen; Rangliste, Trailing-Stop und Nachkauf nicht.
 
 ## Konfiguration
 
-Regeln: Seite *Modelle*. Kapital: Seite *Einstellungen*. Alles Übrige: `/etc/momentum/config.json` im Container,
+Regeln: Seite *Modelle*. Alles Übrige: `/etc/momentum/config.json` im Container,
 danach `systemctl restart momentum-web`. Befehle laufen im Container mit `momentum <befehl>` (als Dienstnutzer, mit
 dem Schlüssel).
 
 | Schlüssel | Standard | Bedeutung |
 |---|---|---|
-| `fractional_sells` | false | Teilverkäufe in Bruchstücken |
 | `notify_url` | leer | ntfy-Topic-URL oder Home-Assistant-Webhook (`…/api/webhook/<id>`) |
 | `public_url` | bei Installation gesetzt | Link in der Nachricht |
 | `read_only` | false | Nur-Lese-Modus ohne Order-Knöpfe (danach neu bei Scalable anmelden) |

@@ -4,7 +4,7 @@ from decimal import Decimal
 
 import pytest
 
-from momentum import ledger, plan, sc, store
+from momentum import plan, sc, store
 
 from .conftest import ISINS, OWN_ETF, etf
 
@@ -35,11 +35,11 @@ def test_sells_come_first_and_small_changes_are_skipped():
     assert not any(o["isin"] == ISINS["BBB"] for o in result)  # 10 EUR under the target: below 25 EUR
 
 
-def test_the_band_leaves_small_drifts_alone_and_fractions_trim_exactly():
+def test_the_band_leaves_small_drifts_alone_and_partial_sales_are_whole_shares():
     positions = {ISINS["AAA"]: position(600)}
     assert build([target("AAA", 0.5)], positions, 1000, band=0.25)[0] == []  # 20 % over: inside the band
-    result, _ = build([target("AAA", 0.5)], positions, 1000, band=0.1, fractional_sells=True)
-    assert result[0]["shares"] == "1.666666"
+    result, _ = build([target("AAA", 0.5)], positions, 1000, band=0.1)
+    assert result[0]["shares"] == "1"  # 1.67 shares over the target
 
 
 def test_buys_are_whole_shares_and_the_money_is_used_but_never_overspent():
@@ -77,7 +77,7 @@ def test_bot_quantity_never_includes_foreign_shares():
     assert plan.bot_quantity(entry, None) == 0
 
 
-def test_plan_never_lists_foreign_holdings_and_counts_only_the_bots_money(world):
+def test_plan_never_lists_foreign_holdings_and_adds_the_accounts_cash(world):
     with store.locked():
         state = store.load_state()
         state["managed"][ISINS["AAA"]] = {"ticker": "AAA", "shares": "2", "foreign": "3"}
@@ -87,14 +87,17 @@ def test_plan_never_lists_foreign_holdings_and_counts_only_the_bots_money(world)
     result = plan.compute(plan.params())
     assert OWN_ETF not in str(result["orders"])
     assert not any(o["side"] == "sell" and o["isin"] == ISINS["DDD"] for o in result["orders"])
-    assert result["capital"] == pytest.approx(200)  # only the bot's 2 shares
-    ledger.add_capital(plan.params(), Decimal(300))
-    assert plan.reconcile(plan.params(), result)["capital"] == pytest.approx(500)
-    ledger.add_capital(plan.params(), Decimal(-1000))  # more taken out than there is: nothing to invest
-    assert plan.reconcile(plan.params(), result)["capital"] == 0
+    assert result["capital"] == pytest.approx(5200)  # the account's cash and only the bot's 2 shares
+    world.cash("300", "120")  # less can be spent than is in the account: e.g. an order elsewhere is pending
+    again = plan.reconcile(plan.params(), result)
+    spent = sum(o["eur"] for o in again["orders"] if o["side"] == "buy")
+    assert again["capital"] == pytest.approx(500) and spent <= 120
+    world.cash(None, None)
+    with pytest.raises(sc.ScError, match="kein Guthaben"):  # unknown is not zero
+        plan.reconcile(plan.params(), result)
 
 
-def test_first_plan_uses_the_start_capital(world):
+def test_first_plan_uses_the_cash_of_the_account(world):
     result = plan.compute(plan.params())
     assert result["capital"] == 5000
     assert [o["side"] for o in result["orders"]] == ["buy"] * 4
