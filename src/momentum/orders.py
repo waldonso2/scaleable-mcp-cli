@@ -18,7 +18,8 @@ NOT_SENT = {
     "confirmation_env_mismatch", "confirmation_fields_mismatch", "confirmation_warning_version_required",
     "confirmation_appropriateness_warning_ack_required", "local_read_only", "no_session",
     "refresh_relogin_required", "trade_input_invalid", "trade_not_tradable", "trade_fractional_sell_unsupported",
-    "order_size_below_one_share", "trade_control_isin_not_allowed", "trade_control_isin_denied",
+    "order_size_below_one_share", "portfolio_select_failed",
+    "choose_portfolio", "trade_control_isin_not_allowed", "trade_control_isin_denied",
     "trade_control_order_notional_exceeded", "paused", "not_installed",
 }
 REFUSED_WORDS = ("forbidden", "not permitted", "not allowed", "access denied", "permission", "403", "read-only")

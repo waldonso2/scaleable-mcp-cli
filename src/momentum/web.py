@@ -23,7 +23,22 @@ from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import backtest, config, crypto, guard, ledger, models_web, orders, plan, sandbox, sc, store, strategy, tls
+from . import (
+    backtest,
+    config,
+    crypto,
+    guard,
+    ledger,
+    models_web,
+    orders,
+    plan,
+    profiles,
+    sandbox,
+    sc,
+    store,
+    strategy,
+    tls,
+)
 
 HERE = Path(__file__).parent
 CSP = ("default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; font-src 'self'; "
@@ -285,6 +300,8 @@ def create_app() -> FastAPI:  # noqa: C901 - one function holding the routes; ea
         session = current(request)
         state = store.load_state()
         return page(request, session, "plan.html", title="Plan", plan=store.load_plan(), job=job, stops=state["stops"],
+                    portfolios=state["portfolios"], portfolio=state["portfolio"],
+                    models=profiles.every(),
                     cfg=plan.params(),
                     blocked=ledger.blocked_orders(state), fresh=plan.fresh(store.load_plan() or {}))
 
@@ -316,6 +333,21 @@ def create_app() -> FastAPI:  # noqa: C901 - one function holding the routes; ea
             previews.clear()
         else:
             session.say("Es läuft schon eine Berechnung.", True)
+        return back("/plan")
+
+    @app.post("/plan/depot")
+    async def plan_portfolio(request: Request) -> Response:
+        session, form = await writing(request)
+        if job.running:
+            session.say("Erst die laufende Berechnung abwarten.", True)
+            return back("/plan")
+        try:
+            plan.choose_portfolio(form.get("portfolio", ""))
+        except ValueError as error:
+            session.say(str(error), True)
+        else:
+            outdate_plan()
+            session.say("Depot gewählt - jetzt „Mit Depot abgleichen“.")
         return back("/plan")
 
     @app.post("/plan/isin")

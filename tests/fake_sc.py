@@ -67,6 +67,18 @@ def price(isin):
     return json.loads(path.read_text()).get(isin) if path.exists() else PRICE
 
 
+if args[:2] == ["broker", "portfolios"] or args[:3] == ["broker", "context", "select"]:
+    depots = (ctl / "portfolios").read_text().split() if (ctl / "portfolios").exists() else ["pf-1"]
+    saved = cfg / "scalable-cli" / "broker_context.json"
+    if args[1] == "context":
+        saved.parent.mkdir(exist_ok=True)
+        saved.write_text(json.dumps({"account_id": "acc-1", "portfolio_id": option("--portfolio-id")}))
+        answer({})
+    wrapped({"portfolios": [{"portfolio_id": p} for p in depots]})
+if args[0] == "broker" and (ctl / "portfolios").exists() and "--portfolio-id" not in args:
+    saved = cfg / "scalable-cli" / "broker_context.json"
+    if not saved.exists():
+        fail("error", "Unable to resolve broker portfolio id: multiple portfolios found [pf-1, pf-2].")
 if args[0] == "quotes":
     items = []
     for isin in option("--isin").split(","):

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.8
+
+- Mehrere Depots bei Scalable: unter *Plan* wählst du eines aus (vorher brach die Berechnung mit „multiple
+  portfolios found“ ab). Die Wahl bleibt auch nach einer neuen Anmeldung.
+- Das Modell lässt sich direkt unter *Plan* wechseln.
+
 ## 0.2.7
 
 - Die Konsole des Containers fragt nicht mehr nach einer Anmeldung, sie öffnet direkt als `root` (wie bei den

@@ -66,6 +66,40 @@ def holdings() -> dict[str, dict[str, Any]]:
     return out
 
 
+def load_portfolios(wait: Callable[[float], None] = time.sleep) -> list[dict[str, str]]:
+    """The depots of the account. Scalable names none of them, so each is described by what is in it."""
+    found = [str(p["portfolio_id"]) for p in _read(wait, "portfolios").get("portfolios") or [] if p.get("portfolio_id")]
+    out = []
+    for number, identifier in enumerate(found, 1):
+        label = f"Depot {number} (…{identifier[-5:]})"
+        if len(found) > 1:
+            items = _read(wait, "holdings", "--portfolio-id", identifier).get("items") or []
+            value = sum(float(i.get("valuation") or 0) for i in items)
+            names = ", ".join(str(i.get("name") or i.get("isin")) for i in items[:3])
+            label += f": {len(items)} Positionen, {value:,.0f} €".replace(",", ".") if items else ": leer"
+            label += f" - {names}" if names else ""
+        out.append({"id": identifier, "label": label[:120]})
+    with store.locked():
+        store.save_state(store.load_state() | {"portfolios": out})
+    return out
+
+
+def choose_portfolio(identifier: str) -> None:
+    """Orders go to this depot from now on. Not while the bot owns something in another one."""
+    with store.locked():
+        state = store.load_state()
+        if identifier not in {p["id"] for p in state["portfolios"]}:
+            raise ValueError("Unbekanntes Depot.")
+        if identifier == state["portfolio"]:
+            return
+        owns = any(Decimal(e.get("shares", "0")) > 0 for e in state["managed"].values())
+        if state["portfolio"] and (owns or any(map(ledger.is_open, state["blocked"].values()))):
+            raise ValueError("Der Bot hat im jetzigen Depot noch Positionen oder offene Orders - erst verkaufen "
+                             "bzw. klären, dann wechseln.")
+        store.save_state(state | {"portfolio": identifier, "stops": {}, "rebalanced": None})
+    store.log("Depot", "gewählt", f"…{identifier[-5:]}")
+
+
 def bot_quantity(entry: dict[str, Any], held: dict[str, Any] | None) -> Decimal:
     """Never more than the bot bought, and never the shares that were there before its first buy."""
     if held is None:
@@ -328,6 +362,9 @@ def quotes(isins: list[str], wait: Callable[[float], None] = time.sleep) -> dict
 def reconcile(cfg: dict[str, Any], plan: dict[str, Any], note: Callable[[str], None] = lambda text: None,
               wait: Callable[[float], None] = time.sleep) -> dict[str, Any]:
     """Compare the plan's targets with the depot. Needs a Scalable session."""
+    state = store.load_state()  # first of all: `sc` answers nothing about a depot before one is chosen
+    if not state["portfolio"] and len(state["portfolios"] or load_portfolios(wait)) > 1:
+        raise sc.ScError("choose_portfolio", sc.CHOOSE_PORTFOLIO)
     with store.locked():
         cache = dict(store.load_state()["isins"])
     targets = plan["targets"]

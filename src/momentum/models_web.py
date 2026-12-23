@@ -166,4 +166,4 @@ def register(app: FastAPI, web: Web) -> None:
             session.say("Erst die laufende Berechnung abwarten.", True)
         else:
             ACTIONS[action](web, session, form)
-        return web.back("/modelle")
+        return web.back("/plan" if form.get("back") == "plan" else "/modelle")
