@@ -13,7 +13,6 @@ from typing import Any
 
 # The strategy rules are not here: they belong to the model (profiles.py).
 DEFAULTS: dict[str, Any] = {
-    "fractional_sells": False,  # trim in fractions of a share (buys are whole shares only, `sc` cannot do more)
     "notify_url": "",
     "public_url": "",
     "read_only": False,

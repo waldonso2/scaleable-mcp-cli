@@ -27,7 +27,6 @@ class Field(NamedTuple):
 
 
 FIELDS = [
-    Field("start_kapital_eur", "start_capital_eur", "Startkapital (€)", "eur", 5000, 0, 10_000_000),
     Field("signal.lookback_monate", "lookback_months", "Momentum: Kursgewinn über Monate", "int", 8, 1, 24),
     Field("signal.letzten_monat_auslassen", "skip_last_month", "Den letzten Monat dabei auslassen", "bool", False),
     Field("auswahl.top_n", "top_n", "Anzahl Aktien", "int", 20, 1, 50),
@@ -75,6 +74,7 @@ ONLY = {
     "nachkauf_monatsende.nur_kaufen": True,
 }
 TEXTS = ("label", "modell_id")
+DROPPED = ("start_kapital_eur",)  # in older files and saved models; the capital is the account's cash now
 
 
 def _flat(value: dict[str, Any], prefix: str = "") -> dict[str, Any]:
@@ -118,7 +118,7 @@ def normalize(model: Any) -> dict[str, Any]:
     label = str(flat.get("label") or "").strip()
     if not 1 <= len(label) <= 40:
         raise ValueError("Jedes Modell braucht einen Namen (label) mit höchstens 40 Zeichen.")
-    known = {f.path for f in FIELDS} | set(ONLY) | {*TEXTS, "backtest"}
+    known = {f.path for f in FIELDS} | set(ONLY) | {*TEXTS, *DROPPED, "backtest"}
     if unknown := sorted(set(flat) - known):
         raise ValueError(f"{label}: diese Angaben kennt die App nicht: {', '.join(unknown)[:300]}")
     for path, value in ONLY.items():

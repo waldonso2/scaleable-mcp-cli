@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.11
+
+- Das Guthaben kommt jetzt von Scalable (`sc broker cash-breakdown`, ohne Kreditrahmen), abgefragt vor jeder
+  Orderliste. Startkapital, Einzahlen/Entnehmen und das selbst geführte Bot-Guthaben entfallen: Der Bot investiert
+  **das gesamte Guthaben des Depots** plus den Wert seiner Positionen.
+- Teilverkäufe nur noch in ganzen Aktien, die Einstellung für Bruchstücke entfällt.
+
 ## 0.2.10
 
 - Orders lassen sich gesammelt freigeben: unter *Plan* ankreuzen, alle Vorschauen auf einer Seite ansehen, dann

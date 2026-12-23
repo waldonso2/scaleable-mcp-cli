@@ -184,8 +184,6 @@ def _block(order: dict[str, Any], shares: str, held: dict[str, Any] | None) -> N
     state = store.load_state()
     if isin in ledger.blocked_orders(state):
         raise OrderError("Für diese Aktie wurde schon eine Order gesendet oder ihr Ergebnis ist unklar.")
-    # Fix the bot's cash before its first position appears: from then on a missing value would mean none.
-    state["cash"] = str(ledger.cash(state, planning.params()))
     if order.get("rebalance"):
         state["rebalanced"] = datetime.now().date().isoformat()
     entry = state["managed"].get(isin)
@@ -225,7 +223,6 @@ def _finish(found: Preview, args: list[str], status: str, detail: str, order_id:
 
 def acknowledge(isin: str, executed: bool | None) -> None:
     """The user looked into the Scalable app: unblock, and book an open order if it went through."""
-    cfg = planning.params()
     with store.locked():
         state = store.load_state()
         entry = state["blocked"].get(isin)
@@ -235,8 +232,7 @@ def acknowledge(isin: str, executed: bool | None) -> None:
             if executed is None:
                 raise OrderError("Bitte angeben, ob die Order in der Scalable-App ausgeführt wurde.")
             if executed:
-                shares = Decimal(entry["shares"])
-                ledger.book(state, cfg, isin, entry["side"], shares, ledger.estimate(entry, shares))
+                ledger.book(state, isin, entry["side"], Decimal(entry["shares"]))
         del state["blocked"][isin]
         store.save_state(state)
     store.log("Order freigegeben", isin, {True: "war ausgeführt", False: "war nicht ausgeführt", None: "-"}[executed])

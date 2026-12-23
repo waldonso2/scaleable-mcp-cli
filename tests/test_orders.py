@@ -20,7 +20,7 @@ def ready(world):
 
 
 def settle() -> None:
-    ledger.settle(plan.params(), sc.broker)
+    ledger.settle(sc.broker)
 
 
 def sent(world) -> list[str]:
@@ -42,7 +42,6 @@ def test_confirm_once(ready):
     settle()
     state = store.load_state()
     assert Decimal(state["managed"][AAA]["shares"]) == plan.holdings()[AAA]["qty"] > 0
-    assert Decimal(state["cash"]) == 5000 - 100 * Decimal(state["managed"][AAA]["shares"])
     assert state["blocked"][AAA]["status"] == "filled"  # stays blocked for this month
 
 
@@ -140,14 +139,13 @@ def test_open_and_cancelled_orders(ready):
     world.mode("status=CANCELLED")
     settle()
     assert AAA not in store.load_state()["blocked"] and store.load_state()["managed"][AAA]["shares"] == "0"
-    assert store.load_state()["cash"] == "5000"
 
 
 def test_an_executed_order_can_be_booked_by_hand_and_old_entries_count_as_booked(ready):
     world, previews, key = ready
     orders.confirm("s1", key, False, previews)
     orders.acknowledge(AAA, True)
-    assert Decimal(store.load_state()["managed"][AAA]["shares"]) > 0 and Decimal(store.load_state()["cash"]) < 5000
+    assert Decimal(store.load_state()["managed"][AAA]["shares"]) > 0
     assert not ledger.is_open({"status": "sent"})  # written by 0.2.0: booked when it was sent
 
 

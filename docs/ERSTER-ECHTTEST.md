@@ -27,11 +27,10 @@ Ziel: prüfen, was nur mit deinem Konto prüfbar ist. **Bis Schritt 6 wird nicht
 - [ ] Teure Aktie: Meldung „below one share“ statt Vorschau.
 - [ ] *Status* → Zugriffsstufe: „Order-Befehle wurden angenommen“. Bei Stufe „Nur lesen“ sollte „verweigert“
       erscheinen - wenn nicht, den Wortlaut aus dem *Protokoll* notieren.
-- [ ] Bruchstück-Verkauf nur als Vorschau prüfen, falls du ein Bruchstück einer Aktie hältst (im Container, als
-      Nutzer `momentum`, **ohne** `--confirm`): `sc broker trade sell --isin <ISIN> --shares 0.5 --order-type market`
+- [ ] *Plan*: „davon Guthaben“ stimmt mit dem Guthaben in der Scalable-App überein.
 
 ## 6. Erste echte Order (deine Entscheidung)
 - [ ] Die kleinste Kauf-Order wählen, US-Börse offen, Vorschau lesen, bestätigen.
 - [ ] In der Scalable-App: genau **eine** Order, richtige Aktie, richtige Stückzahl.
 - [ ] App: Meldung „übermittelt“, Eintrag im *Protokoll*; nach Ausführung und „Mit Depot abgleichen“ steht die
-      Aktie unter „Vom Bot verwaltet“, *Plan* zeigt „ausgeführt“ und *Einstellungen* das verringerte Guthaben.
+      Aktie unter „Vom Bot verwaltet“, *Plan* zeigt „ausgeführt“ und *Plan* nach „Mit Depot abgleichen“ das Guthaben von Scalable.
