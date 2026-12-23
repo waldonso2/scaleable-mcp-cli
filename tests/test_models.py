@@ -58,7 +58,7 @@ def test_new_stocks_are_floored_and_the_rest_goes_to_the_largest_gap():
     # 13 % are 260 EUR: two of A and C each, B is too dear; a third of neither fits under the cap.
     assert {o["isin"]: o["shares"] for o in got} == {"A": "2", "C": "2"}
     got, _ = plan.orders(NORMAL | {"fill_max": 0.2}, wanted, {}, 2000.0, prices, 2000.0)
-    assert {o["isin"]: o["shares"] for o in got} == {"A": "4", "B": "1", "C": "4"}
+    assert {o["isin"]: o["shares"] for o in got} == {"A": "3", "B": "1", "C": "4"}  # fees count against the cap
 
 
 def test_held_stocks_stay_untouched_until_they_grow_past_the_trigger():
