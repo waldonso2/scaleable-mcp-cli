@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block content %}
+<p>Prüfe jede Vorschau. Hake dann an, was ausgeführt werden soll. Die Orders gehen nacheinander raus, Verkäufe zuerst; bei der ersten, die scheitert oder unklar ist, wird abgebrochen.</p>
+<form method="post" action="/order/sammel-bestaetigen" class="stack"><input type="hidden" name="csrf" value="{{ csrf }}">
+{% set batch = true %}
+{% for preview, sections in previews %}
+<h2>{{ "Kauf" if preview.order.side == "buy" else "Verkauf" }} {{ preview.order.name }} ({{ preview.order.isin }})</h2>
+{% include "_preview.html" %}
+<label><input type="checkbox" name="k:{{ preview.confirmation_id }}" value="ja"> {{ preview.order.name }} freigeben</label>
+{% if preview.needs_ack %}<label><input type="checkbox" name="ack:{{ preview.confirmation_id }}" value="ja"> {{ preview.order.name }}: Ich habe die Angemessenheitswarnung gelesen, verstehe die Risiken und will trotzdem handeln.</label>{% endif %}
+{% endfor %}
+<p role="timer">Gültig noch <strong data-countdown="{{ seconds }}">{{ seconds // 60 }}:{{ "%02d"|format(seconds % 60) }}</strong> Minuten.</p>
+<label><input type="checkbox" name="all" value="ja"> <strong>Alle {{ previews|length }} Orders freigeben</strong></label>
+<button class="danger" data-expires>Freigegebene Orders jetzt ausführen</button></form>
+<p><a href="/plan">Zurück zum Plan</a> – ohne Haken und Knopf wird nichts ausgeführt.</p>
+{% endblock %}

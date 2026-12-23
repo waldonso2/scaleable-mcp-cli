@@ -24,7 +24,6 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from . import (
-    backtest,
     config,
     crypto,
     guard,
@@ -372,6 +371,60 @@ def create_app() -> FastAPI:  # noqa: C901 - one function holding the routes; ea
                 session.say(str(error), True)
         return back("/plan")
 
+    def presentation(found: orders.Preview) -> list[Any]:
+        shown = found.data.get("presentation") or {}
+        sections = shown.get("sections") or {}
+        return [sections[k] for k in shown.get("section_order") or list(sections) if k in sections]
+
+    @app.post("/order/sammel-vorschau")
+    async def batch_preview(request: Request) -> Response:
+        session, form = await writing(request)
+        if not order_allowed(session):
+            return back("/plan")
+        ticked = {name[2:] for name in form if name.startswith("o:")}
+        selected = [(o["side"], o["isin"]) for o in (store.load_plan() or {}).get("orders") or []
+                    if f"{o['side']}:{o['isin']}" in ticked]
+        if not selected:
+            session.say("Keine Order angehakt.", True)
+            return back("/plan")
+        problems = await run_in_threadpool(orders.preview_batch, session.token, selected, previews)
+        if problems:
+            session.say(" · ".join(problems), True)
+        return back("/orders/freigabe")
+
+    @app.get("/orders/freigabe", response_class=HTMLResponse)
+    def batch_page(request: Request) -> Response:
+        session = current(request)
+        found = [p for p in previews.values() if p.session == session.token and p.expires > time.time()]
+        if not found or config.load()["read_only"]:
+            return back("/plan")  # keeps the message why there is nothing
+        return page(request, session, "batch.html", title="Orders freigeben",
+                    previews=[(p, presentation(p)) for p in found],
+                    seconds=max(0, int(min(p.expires for p in found) - time.time())))
+
+    @app.post("/order/sammel-bestaetigen")
+    async def batch_confirm(request: Request) -> Response:
+        session, form = await writing(request)
+        if not order_allowed(session):
+            return back("/plan")
+        keys = [k for k, p in list(previews.items())
+                if p.session == session.token and (form.get("all") == "ja" or form.get(f"k:{k}") == "ja")]
+        if not keys:
+            session.say("Nichts angehakt - es wurde nichts ausgeführt.", True)
+            return back("/orders/freigabe")
+        acknowledged = {k for k in keys if form.get(f"ack:{k}") == "ja"}
+        try:
+            sent, problem = await run_in_threadpool(orders.confirm_batch, session.token, keys, acknowledged, previews)
+        except orders.OrderError as error:
+            session.say(str(error), True)
+            return back("/orders/freigabe")
+        if problem:
+            previews.clear()
+            session.say(f"{sent} von {len(keys)} übermittelt, dann abgebrochen. {problem}", True)
+        else:
+            session.say(f"{sent} Orders an Scalable übermittelt.")
+        return back("/plan")
+
     @app.get("/order/{key}", response_class=HTMLResponse)
     def order_page(request: Request, key: str) -> Response:
         session = current(request)
@@ -379,10 +432,7 @@ def create_app() -> FastAPI:  # noqa: C901 - one function holding the routes; ea
         if found is None or found.session != session.token or config.load()["read_only"]:
             session.say("Keine gültige Vorschau - bitte neu anfordern.", True)
             return back("/plan")
-        sections = (found.data.get("presentation") or {}).get("sections") or {}
-        order_keys = (found.data.get("presentation") or {}).get("section_order") or list(sections)
-        return page(request, session, "order.html", title="Order-Vorschau", preview=found,
-                    sections=[sections[k] for k in order_keys if k in sections],
+        return page(request, session, "order.html", title="Order-Vorschau", preview=found, sections=presentation(found),
                     seconds=max(0, int(found.expires - time.time())))
 
     @app.post("/order/bestaetigen")
@@ -500,23 +550,6 @@ def create_app() -> FastAPI:  # noqa: C901 - one function holding the routes; ea
             outdate_plan()
             session.say("Vermerkt. Jetzt unter Plan „Mit Depot abgleichen“.")
         return back("/einstellungen")
-
-    @app.get("/backtest", response_class=HTMLResponse)
-    def backtest_page(request: Request) -> HTMLResponse:
-        session = current(request)
-        return page(request, session, "backtest.html", title="Backtest", result=store.load_backtest(), job=job)
-
-    @app.post("/backtest")
-    async def backtest_run(request: Request) -> Response:
-        session, _ = await writing(request)
-        cfg = plan.params()
-
-        def work(note: Callable[[str], None]) -> None:
-            store.save_backtest(backtest.run(cfg, note))
-
-        if not job.start(work):
-            session.say("Es läuft schon eine Berechnung.", True)
-        return back("/backtest")
 
     @app.get("/depot", response_class=HTMLResponse)
     def depot(request: Request) -> HTMLResponse:

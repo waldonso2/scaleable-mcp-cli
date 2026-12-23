@@ -86,5 +86,4 @@ Bestätigung je Aktie Name und ISIN in der Vorschau vergleichen.**
   gäbe es nur über Sparpläne; die laufen zu festen Terminen und passen nicht zu „sehen, dann bestätigen“.
 - **Guthaben:** Der Bot führt sein eigenes Guthaben (`cash`), weil das Verrechnungskonto auch dein privates Geld
   enthält. Gebucht wird der Betrag, den Scalable zur Ausführung nennt.
-- **Puffer und Band** senken die Zahl der Orders. Der Trendfilter ist aus, bis du ihn nach dem Backtest einschaltest.
-- **Backtest:** Monatsschlusskurse, heutige Index-Mitglieder (Überlebensverzerrung), USD, keine Steuern.
+- **Puffer und Band** senken die Zahl der Orders. Der Trendfilter ist aus, bis du ihn einschaltest.

@@ -149,3 +149,28 @@ def test_an_executed_order_can_be_booked_by_hand_and_old_entries_count_as_booked
     orders.acknowledge(AAA, True)
     assert Decimal(store.load_state()["managed"][AAA]["shares"]) > 0 and Decimal(store.load_state()["cash"]) < 5000
     assert not ledger.is_open({"status": "sent"})  # written by 0.2.0: booked when it was sent
+
+
+def test_batch_sends_only_the_ticked_orders_after_their_previews(web, world):
+    web.make_plan()
+    buys = [o for o in store.load_plan()["orders"] if o["side"] == "buy"][:3]
+    web.post("/order/sammel-vorschau", **{f"o:buy:{o['isin']}": "ja" for o in buys})
+    keys = list(web.app.state.previews)
+    assert len(keys) == 3 and not sent(world)
+    assert "Alle 3 Orders freigeben" in web.get("/orders/freigabe").text
+    web.post("/order/sammel-bestaetigen")  # nothing ticked
+    assert not sent(world)
+    web.post("/order/sammel-bestaetigen", **{f"k:{keys[0]}": "ja"})
+    assert len(sent(world)) == 1
+    web.post("/order/sammel-bestaetigen", all="ja")
+    assert len(sent(world)) == 3 and not web.app.state.previews
+
+
+def test_batch_stops_at_the_first_unclear_order(web, world):
+    web.make_plan()
+    buys = [o for o in store.load_plan()["orders"] if o["side"] == "buy"][:2]
+    web.post("/order/sammel-vorschau", **{f"o:buy:{o['isin']}": "ja" for o in buys})
+    world.mode("unclear")
+    web.post("/order/sammel-bestaetigen", all="ja")
+    assert len(sent(world)) == 1 and not web.app.state.previews
+    assert "abgebrochen" in web.get("/plan").text

@@ -50,7 +50,8 @@ Wer ganz sicher gehen will, setzt vorher `"read_only": true` (siehe *Konfigurati
    Link; bei Modellen mit Trailing-Stop prüft er außerdem die Schlusskurse.
 2. In der App bei Scalable anmelden, unter **Plan** auf „Mit Depot abgleichen“.
 3. Am besten zwischen 15:30 und 22:00 Uhr (US-Börse offen): erst die Verkäufe, dann die Käufe - je Order
-   **Vorschau**, lesen, **Bestätigen** oder **Verwerfen**. Die Vorschau gilt 15 Minuten; bewegt sich der Kurs, kann
+   **Vorschau**, lesen, **Bestätigen** oder **Verwerfen**. Oder gesammelt: ankreuzen, **Vorschau für alle
+   angehakten Orders**, lesen, anhaken (oder „Alle freigeben“) und ausführen. Die Vorschau gilt 15 Minuten; bewegt sich der Kurs, kann
    `sc` die Bestätigung ablehnen - dann eine neue Vorschau holen.
 4. Meldet die App **„unklar“**: nicht wiederholen. In der Scalable-App nachsehen und unter *Plan* vermerken.
 
@@ -65,8 +66,6 @@ Gut zu wissen:
   entnehmen. Investiert wird der Wert der Bot-Positionen plus das Guthaben des Bots.
 - **Ausführung:** Eine gesendete Order zählt erst, wenn Scalable sie als ausgeführt meldet; „Mit Depot abgleichen“
   prüft das. Offene Orders werden nicht noch einmal angeboten.
-- **Backtest:** vergleicht die Modelle mit Monatskursen und den heutigen Index-Aktien. Er sieht deshalb besser aus
-  als die Wirklichkeit und rechnet keinen Trailing-Stop mit.
 - Die Orderliste gilt nur am Tag des Depotabgleichs.
 
 ## Modelle

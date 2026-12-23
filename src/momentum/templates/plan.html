@@ -67,13 +67,13 @@
 {% elif not plan.orders %}<p>Nichts zu tun.</p>
 {% else %}
 {% if not fresh %}<p class="notice bad" role="alert">Diese Orderliste ist nicht von heute. Vor der ersten Vorschau „Mit Depot abgleichen“.</p>{% endif %}
-<p>Erst alle Verkäufe, dann die Käufe. Jede Order einzeln, am besten während der US-Börsenzeit (15:30–22:00 Uhr). Käufe gehen nur in ganzen Stücken; die Beträge sind Schätzungen zum letzten Kurs.</p>
+<p>Erst alle Verkäufe, dann die Käufe. Freigeben einzeln oder gesammelt, am besten während der US-Börsenzeit (15:30–22:00 Uhr). Käufe gehen nur in ganzen Stücken; die Beträge sind Schätzungen zum letzten Kurs.</p>
 <table>
 <caption class="sr-only">Orderliste: Verkäufe vor Käufen</caption>
-<thead><tr><th scope="col">Art</th><th scope="col">Aktie</th><th scope="col">Menge</th><th scope="col">Grund</th><th scope="col">Aktion</th></tr></thead>
+<thead><tr><th scope="col">Auswahl</th><th scope="col">Art</th><th scope="col">Aktie</th><th scope="col">Menge</th><th scope="col">Grund</th><th scope="col">Aktion</th></tr></thead>
 <tbody>
 {% for o in plan.orders %}
-<tr><td data-label="Art">{{ "Kauf" if o.side == "buy" else "Verkauf" }}</td><td data-label="Aktie">{{ o.ticker }} · {{ o.name }}<br><small>{{ o.isin }}</small></td>
+<tr><td data-label="Auswahl">{% if o.isin not in blocked and not read_only and not job.running and fresh %}<input type="checkbox" form="batch" name="o:{{ o.side }}:{{ o.isin }}" value="ja" checked aria-label="{{ 'Kauf' if o.side == 'buy' else 'Verkauf' }} {{ o.ticker }} auswählen">{% else %}–{% endif %}</td><td data-label="Art">{{ "Kauf" if o.side == "buy" else "Verkauf" }}</td><td data-label="Aktie">{{ o.ticker }} · {{ o.name }}<br><small>{{ o.isin }}</small></td>
 <td data-label="Menge">{{ o.shares }} Stk (ca. {{ o.eur|eur }})</td>
 <td data-label="Grund">{{ o.reason }}</td>
 <td data-label="Aktion">{% if o.isin in blocked %}gesperrt (siehe oben){% elif read_only or job.running or not fresh %}–{% else %}
@@ -82,6 +82,11 @@
 {% endfor %}
 </tbody>
 </table>
+{% if not read_only and not job.running and fresh %}
+<form method="post" action="/order/sammel-vorschau" id="batch"><input type="hidden" name="csrf" value="{{ csrf }}">
+<button>Vorschau für alle angehakten Orders</button></form>
+<p><small>Danach siehst du alle Vorschauen auf einer Seite und gibst sie dort frei. Noch wird nichts ausgeführt.</small></p>
+{% endif %}
 {% endif %}
 {% if plan.notes %}<h2>Nicht eingeplant</h2><ul>{% for note in plan.notes %}<li>{{ note }}</li>{% endfor %}</ul>{% endif %}
 {% endif %}
