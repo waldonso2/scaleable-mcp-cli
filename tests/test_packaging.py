@@ -69,6 +69,8 @@ case "$1" in
   create) echo "$@" >"$FAKE/create" ;;
   config) echo "hostname: momentum-bot" ;;
   set) printf '%s' "$4" >"$FAKE/set" ;;
+  start) [ "$MODE" != start-fails ] ;;
+  destroy) echo "$2" >"$FAKE/destroyed" ;;
   exec) case "$*" in
       *"hostname -I"*) echo "192.168.1.50 " ;;
       *python3*) echo "https 8443" ;;
@@ -79,19 +81,26 @@ esac
 """
 
 
-@pytest.mark.parametrize("mode", ["standard", "erweitert"])
+@pytest.mark.parametrize("mode", ["standard", "erweitert", "start-fails"])
 def test_proxmox_install_dialogs_build_the_container(tmp_path, mode):
     scripts = {"pct": FAKE_HOST, "whiptail": FAKE_WHIPTAIL, "id": "#!/bin/sh\necho 0\n",
                "pvesh": "#!/bin/sh\necho 105\n",
-               "pveam": "#!/bin/sh\necho 'system debian-13-standard_13.1-1_amd64.tar.zst'\n",
+               "pveam": "#!/bin/sh\necho 'system debian-13-standard_13.1-1_amd64.tar.zst'\n"
+                        "echo 'system debian-13-standard_13.6-1_arm64.tar.zst'\n",
+               "dpkg": "#!/bin/sh\necho amd64\n",
                "pvesm": "#!/bin/sh\necho 'Name Type'\necho 'local-lvm lvmthin'\n"}
     for name, script in scripts.items():
         (tmp_path / name).write_text(script)
         (tmp_path / name).chmod(0o755)
-    done = subprocess.run(["bash", str(ROOT / "install/proxmox.sh")], text=True, check=True, capture_output=True,
+    done = subprocess.run(["bash", str(ROOT / "install/proxmox.sh")], text=True, check=False, capture_output=True,
                           env={"PATH": f"{tmp_path}:{os.environ['PATH']}", "FAKE": str(tmp_path), "MODE": mode})
     created = (tmp_path / "create").read_text()
+    if mode == "start-fails":
+        assert done.returncode != 0 and (tmp_path / "destroyed").read_text() == "105\n"
+        return
+    assert done.returncode == 0, done.stderr
     assert "create 105" in created and "--rootfs local-lvm:4" in created and "ip=dhcp" in created
     assert (tmp_path / "password").read_text() == "geheim-genug\n"
+    assert "13.1-1_amd64" in created and "destroy" not in done.stdout + done.stderr
     assert "geheim-genug" not in done.stdout + done.stderr
     assert "https://192.168.1.50:8443" in done.stdout
