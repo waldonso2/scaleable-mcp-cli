@@ -5,6 +5,9 @@
 # Safe to run again: settings and data stay (they are backed up first).
 set -euo pipefail
 
+# `pct exec` leaves /usr/local/bin (our commands and sc) out of PATH and hands in the host's locale.
+export PATH="$PATH:/usr/local/bin" LC_ALL=C.UTF-8
+
 REPO="${MOMENTUM_REPO:-waldonso2/scaleable-mcp-cli}"
 SRC="${MOMENTUM_SRC:-}"
 BASE=/opt/momentum
@@ -146,6 +149,8 @@ configure() {
   settings
   install -m 0755 "$BASE/current/src/deploy/momentum" /usr/local/bin/momentum
   install -m 0755 "$BASE/current/src/deploy/update" /usr/local/bin/update
+  ln -sfn /usr/local/bin/momentum /usr/bin/momentum # for `pct exec <ID> -- momentum ...` and `-- update`
+  ln -sfn /usr/local/bin/update /usr/bin/update
   console_banner
   momentum renew-cert
   # Encrypts what 0.1.0 stored readable and moves the password hash out of config.json.
