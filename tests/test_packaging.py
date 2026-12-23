@@ -111,3 +111,8 @@ def test_commands_work_without_usr_local_bin_in_path():
     assert 'export PATH="$PATH:/usr/local/bin"' in (ROOT / "install/setup.sh").read_text()
     host = (ROOT / "install/proxmox.sh").read_text()
     assert "/usr/local/bin/momentum set-password" in host and '"$REF" /usr/local/bin/update' in host
+
+
+def test_console_logs_in_without_asking():
+    script = (ROOT / "install/setup.sh").read_text()
+    assert "--autologin root" in script and "  console_autologin\n" in script
