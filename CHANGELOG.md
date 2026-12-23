@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.4
+
+- Proxmox-Installation: wählt die Debian-Vorlage passend zum Host (bisher auf amd64 die arm64-Vorlage, der
+  Container startete nicht).
+- Scheitert die Installation, bietet das Skript an, den halb eingerichteten Container zu löschen.
+
 ## 0.2.3
 
 - Proxmox-Installation mit Dialogfenstern (Standard oder Erweitert, mit Kernen, Arbeitsspeicher, Platte und Bridge),

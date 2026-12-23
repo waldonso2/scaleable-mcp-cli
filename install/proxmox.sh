@@ -42,7 +42,18 @@ print("https" if c.get("tls", True) else "http", c.get("port", 8443))')
 { command -v pct && command -v pveam && command -v whiptail; } >/dev/null || die "Dieses Skript läuft auf dem Proxmox-Host."
 [ "$(id -u)" = 0 ] || die "Bitte als root ausführen."
 LOG=$(mktemp)
-trap 'rm -f "$LOG"' EXIT
+created=""
+# A container this run created and could not finish is offered for removal: it would block the next attempt.
+cleanup() {
+  local status=$?
+  rm -f "$LOG"
+  if [ "$status" != 0 ] && [ -n "$created" ] &&
+    dialog "Installation gescheitert" --yesno "Den halb eingerichteten Container $created löschen?" 9 68; then
+    pct stop "$created" >/dev/null 2>&1 || true
+    pct destroy "$created" >/dev/null && echo "Container $created gelöscht." >&2
+  fi
+}
+trap cleanup EXIT
 
 # An existing bot is offered for an update first; a foreign container is never touched.
 CTID=$(pct list 2>/dev/null | awk '$NF == "momentum-bot" {print $1; exit}')
@@ -98,8 +109,11 @@ Netzwerk: $BRIDGE, $NET
 Jetzt erstellen?" 14 68 || die "Abgebrochen."
 
 step "Vorlagenliste laden" pveam update
-template=$(pveam available --section system | awk '{print $2}' | grep '^debian-13-standard' | sort -V | tail -n1)
-[ -n "$template" ] || die "Keine Debian-13-Vorlage gefunden."
+# The list holds every architecture: only the host's own can start.
+arch=$(dpkg --print-architecture)
+template=$(pveam available --section system | awk '{print $2}' | grep "^debian-13-standard.*_${arch}\\.tar" |
+  sort -V | tail -n1 || true)
+[ -n "$template" ] || die "Keine Debian-13-Vorlage für $arch gefunden."
 template_storage=$(pvesm status -content vztmpl | awk 'NR==2 {print $1}')
 grep -qF "$template" <<<"$(pveam list "$template_storage")" ||
   step "Debian-13-Vorlage herunterladen" pveam download "$template_storage" "$template"
@@ -108,6 +122,7 @@ step "Container $CTID anlegen" pct create "$CTID" "$template_storage:vztmpl/$tem
   --hostname momentum-bot --unprivileged 1 --features nesting=1 \
   --cores "$CORES" --memory "$MEMORY" --swap 256 --rootfs "$STORAGE:$DISK" \
   --net0 "$netconf" --onboot 1 --timezone Europe/Berlin
+created="$CTID"
 step "Container starten" pct start "$CTID"
 
 network() {
@@ -129,6 +144,7 @@ printf '%s\n' "$PASSWORD" | pct exec "$CTID" -- bash -c '
   set -e
   momentum set-password'
 note
+created=""
 fingerprint=$(pct exec "$CTID" -- openssl x509 -in /etc/momentum/tls/ca.pem -noout -fingerprint -sha256 | cut -d= -f2)
 
 cat <<DONE
