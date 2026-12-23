@@ -22,7 +22,7 @@ TIMEOUT = 120.0
 LOGIN_PROMPT_TIMEOUT = 30.0
 MIN_PAUSE = 90  # seconds without any call after RATE_LIMITED
 RELOGIN = {"no_session", "refresh_relogin_required"}
-CHOOSE_PORTFOLIO = "Es gibt mehrere Depots: unter „Plan“ eines wählen, dann „Mit Depot abgleichen“."
+CHOOSE_PORTFOLIO = "Es gibt mehrere Depots: bitte unter „Einstellungen“ eines wählen, dann neu abgleichen."
 MAX_SESSION_FILE = 1024 * 1024
 # Paths `sc` may use besides the system, its own directory and its temporary home (tests add their fake here).
 SANDBOX_READ: list[str] = []

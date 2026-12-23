@@ -33,7 +33,7 @@ Mal den Skripten und dem Prüfer vom Branch `main`, danach nur noch dem installi
 
 1. Im Scalable-Web: *Profil → Sicherheit → Agentic Investing* → **Scalable CLI aktivieren**.
 2. Zugriffsstufe wählen: „Nur lesen“, „Eingeschränkt“ oder „Voll“. **Für Orders ist „Voll“ nötig.**
-3. In der App unter **Anmelden** auf „Anmeldung starten“, Link öffnen, Code vergleichen, bestätigen. Die App sieht
+3. In der App unter **Einstellungen → zur Anmeldung** auf „Anmeldung starten“, Link öffnen, Code vergleichen, bestätigen. Die App sieht
    dein Passwort nie. Scalable verlangt nach 24 h ohne Nutzung, spätestens nach 7 Tagen, eine neue Anmeldung.
 
 ## Erster Testlauf (nichts wird gekauft)

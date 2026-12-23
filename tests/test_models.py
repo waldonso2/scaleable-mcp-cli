@@ -145,17 +145,18 @@ def test_two_depots_must_be_chosen_and_the_choice_is_given_to_sc(web, world):
     (world.dir / "portfolios").write_text("pf-1 pf-2")
     web.make_plan()
     page = web.get("/plan").text
-    assert "Depot für Orders" in page and "Depot 2" in page and store.load_plan()["orders"] is None
-    web.post("/plan/depot", portfolio="nope")
+    assert "noch keines gewählt" in page and "Depot 2" in web.get("/einstellungen").text
+    assert store.load_plan()["orders"] is None
+    web.post("/einstellungen/depot", portfolio="nope")
     assert store.load_state()["portfolio"] is None
-    web.post("/plan/depot", portfolio="pf-2")
+    web.post("/einstellungen/depot", portfolio="pf-2")
     web.post("/plan/abgleichen")
     web.wait()
     assert store.load_plan()["orders"] and any("context select --portfolio-id pf-2" in c for c in world.calls())
     state = store.load_state()
     state["managed"][ISINS["AAA"]] = {"ticker": "AAA", "name": "Alpha", "shares": "1"}
     store.save_state(state)
-    web.post("/plan/depot", portfolio="pf-1")  # the bot still owns something in the other one
+    web.post("/einstellungen/depot", portfolio="pf-1")  # the bot still owns something in the other one
     assert store.load_state()["portfolio"] == "pf-2"
 
 
@@ -163,3 +164,11 @@ def test_the_model_can_be_switched_on_the_plan_page(web):
     assert 'name="key"' in web.get("/plan").text
     assert web.post("/modelle/aktivieren", key="aggressiv", back="plan").headers["location"] == "/plan"
     assert plan.params()["model"] == "aggressiv"
+
+
+def test_depots_can_be_loaded_in_the_settings(web, world):
+    (world.dir / "portfolios").write_text("pf-1 pf-2")
+    web.post("/einstellungen/depots")
+    assert [p["id"] for p in store.load_state()["portfolios"]] == ["pf-1", "pf-2"]
+    page = web.get("/einstellungen").text
+    assert 'name="portfolio"' in page and 'href="/scalable"' in page

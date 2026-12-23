@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.9
+
+- Die Depot-Auswahl und die Scalable-Anmeldung liegen jetzt unter *Einstellungen* (der Menüpunkt *Anmelden*
+  entfällt). Die Depotliste lässt sich dort auch ohne Plan-Berechnung laden.
+
 ## 0.2.8
 
 - Mehrere Depots bei Scalable: unter *Plan* wählst du eines aus (vorher brach die Berechnung mit „multiple

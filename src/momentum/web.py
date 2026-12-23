@@ -279,7 +279,7 @@ def create_app() -> FastAPI:  # noqa: C901 - one function holding the routes; ea
     def scalable_page(request: Request) -> HTMLResponse:
         session = current(request)
         status_now = login.status()
-        return page(request, session, "scalable.html", title="Bei Scalable anmelden", login=status_now,
+        return page(request, session, "scalable.html", title="Scalable-Anmeldung", login=status_now,
                     prompt=login.prompt(), login_error=login.error() if status_now == "failed" else "",
                     reauth=reauth(session),
                     scalable=None if status_now == "waiting" else sc.session())
@@ -333,21 +333,6 @@ def create_app() -> FastAPI:  # noqa: C901 - one function holding the routes; ea
             previews.clear()
         else:
             session.say("Es läuft schon eine Berechnung.", True)
-        return back("/plan")
-
-    @app.post("/plan/depot")
-    async def plan_portfolio(request: Request) -> Response:
-        session, form = await writing(request)
-        if job.running:
-            session.say("Erst die laufende Berechnung abwarten.", True)
-            return back("/plan")
-        try:
-            plan.choose_portfolio(form.get("portfolio", ""))
-        except ValueError as error:
-            session.say(str(error), True)
-        else:
-            outdate_plan()
-            session.say("Depot gewählt - jetzt „Mit Depot abgleichen“.")
         return back("/plan")
 
     @app.post("/plan/isin")
@@ -458,7 +443,36 @@ def create_app() -> FastAPI:  # noqa: C901 - one function holding the routes; ea
         cfg = plan.params()
         state = store.load_state()
         return page(request, session, "settings.html", title="Einstellungen", flags=FLAGS, cfg=cfg,
-                    cash=float(ledger.cash(state, cfg)))
+                    cash=float(ledger.cash(state, cfg)), scalable=sc.session(),
+                    portfolios=state["portfolios"], portfolio=state["portfolio"])
+
+    @app.post("/einstellungen/depots")
+    async def portfolios_load(request: Request) -> Response:
+        session, _ = await writing(request)
+
+        def no_wait(seconds: float) -> None:  # a page must not hang on the rate limit
+            raise sc.ScError("paused", f"Scalable hat das Abfragelimit gemeldet - bitte in {int(seconds)} s erneut.")
+
+        try:
+            await run_in_threadpool(plan.load_portfolios, no_wait)
+        except sc.ScError as error:
+            session.say(str(error), True)
+        return back("/einstellungen")
+
+    @app.post("/einstellungen/depot")
+    async def portfolio_choose(request: Request) -> Response:
+        session, form = await writing(request)
+        if job.running:
+            session.say("Erst die laufende Berechnung abwarten.", True)
+            return back("/einstellungen")
+        try:
+            plan.choose_portfolio(form.get("portfolio", ""))
+        except ValueError as error:
+            session.say(str(error), True)
+        else:
+            outdate_plan()
+            session.say("Depot gewählt - jetzt unter Plan „Mit Depot abgleichen“.")
+        return back("/einstellungen")
 
     @app.post("/einstellungen")
     async def settings_save(request: Request) -> Response:
