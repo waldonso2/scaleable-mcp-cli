@@ -104,3 +104,10 @@ def test_proxmox_install_dialogs_build_the_container(tmp_path, mode):
     assert "13.1-1_amd64" in created and "destroy" not in done.stdout + done.stderr
     assert "geheim-genug" not in done.stdout + done.stderr
     assert "https://192.168.1.50:8443" in done.stdout
+
+
+def test_commands_work_without_usr_local_bin_in_path():
+    """`pct exec` has a PATH without it; 0.2.4 installed everything and then did not find `momentum`."""
+    assert 'export PATH="$PATH:/usr/local/bin"' in (ROOT / "install/setup.sh").read_text()
+    host = (ROOT / "install/proxmox.sh").read_text()
+    assert "/usr/local/bin/momentum set-password" in host and '"$REF" /usr/local/bin/update' in host

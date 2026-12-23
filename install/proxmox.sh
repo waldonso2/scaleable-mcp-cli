@@ -3,6 +3,8 @@
 #   bash -c "$(curl -fsSL https://raw.githubusercontent.com/waldonso2/scaleable-mcp-cli/main/install/proxmox.sh)"
 set -euo pipefail
 
+export LC_ALL=C.UTF-8 # the container has no other locale, and pct hands ours in
+
 REPO="${MOMENTUM_REPO:-waldonso2/scaleable-mcp-cli}"
 REF="${MOMENTUM_REF:-main}"
 RAW="https://raw.githubusercontent.com/$REPO/$REF"
@@ -60,7 +62,7 @@ CTID=$(pct list 2>/dev/null | awk '$NF == "momentum-bot" {print $1; exit}')
 if [ -n "$CTID" ] && dialog "Momentum-Bot" --yesno "Container $CTID ist schon da.\n\nAktualisieren? (Nein = einen weiteren anlegen)" 11 68; then
   grep -q '^hostname: momentum-bot$' <<<"$(pct config "$CTID")" || die "Container $CTID gehört nicht zum Momentum-Bot."
   pct start "$CTID" 2>/dev/null || true
-  pct exec "$CTID" -- env MOMENTUM_REPO="$REPO" MOMENTUM_REF="$REF" update
+  pct exec "$CTID" -- env MOMENTUM_REPO="$REPO" MOMENTUM_REF="$REF" /usr/local/bin/update
   note
   exit 0
 fi
@@ -142,7 +144,7 @@ step "Momentum-Bot installieren (einige Minuten)" pct exec "$CTID" -- env MOMENT
 # The password goes through stdin: it never appears in a process list or a file.
 printf '%s\n' "$PASSWORD" | pct exec "$CTID" -- bash -c '
   set -e
-  momentum set-password'
+  /usr/local/bin/momentum set-password'
 note
 created=""
 fingerprint=$(pct exec "$CTID" -- openssl x509 -in /etc/momentum/tls/ca.pem -noout -fingerprint -sha256 | cut -d= -f2)

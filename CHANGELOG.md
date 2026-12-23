@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.5
+
+- Proxmox-Installation brach mit „momentum: command not found“ ab: `pct exec` sucht nicht in `/usr/local/bin`.
+  `momentum` und `update` liegen jetzt zusätzlich in `/usr/bin`. Die Locale-Warnungen sind weg.
+
 ## 0.2.4
 
 - Proxmox-Installation: wählt die Debian-Vorlage passend zum Host (bisher auf amd64 die arm64-Vorlage, der
