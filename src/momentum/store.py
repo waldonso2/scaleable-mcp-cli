@@ -38,8 +38,8 @@ def _write(name: str, value: Any) -> None:
 def load_state() -> dict[str, Any]:
     # managed: positions the bot bought; blocked: orders sent or unclear; isins: ticker -> ISIN
     # stops: ISIN -> triggered trailing stop; rebalanced: day of the last rebalancing
-    empty: dict[str, Any] = {"managed": {}, "isins": {}, "blocked": {}, "stops": {}, "rebalanced": None, "access": None,
-             "last_execution": None}
+    empty: dict[str, Any] = {"managed": {}, "isins": {}, "blocked": {}, "stops": {}, "rebalanced": None,
+                             "portfolio": None, "portfolios": [], "access": None, "last_execution": None}
     return empty | (_read("state") or {})
 
 

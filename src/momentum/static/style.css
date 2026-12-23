@@ -41,4 +41,5 @@ pre { overflow-x: auto; background: var(--card); padding: 8px; border-radius: 6p
 code, a, td, li { overflow-wrap: anywhere; }
 footer { color: var(--muted); border-top: 1px solid var(--line); margin-top: 24px; }
 .scroll { overflow-x: auto; }
+select { max-width: 100%; }
 textarea { width: 100%; max-width: 40rem; font-family: monospace; }

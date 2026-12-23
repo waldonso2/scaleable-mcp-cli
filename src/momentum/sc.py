@@ -22,6 +22,7 @@ TIMEOUT = 120.0
 LOGIN_PROMPT_TIMEOUT = 30.0
 MIN_PAUSE = 90  # seconds without any call after RATE_LIMITED
 RELOGIN = {"no_session", "refresh_relogin_required"}
+CHOOSE_PORTFOLIO = "Es gibt mehrere Depots: unter „Plan“ eines wählen, dann „Mit Depot abgleichen“."
 MAX_SESSION_FILE = 1024 * 1024
 # Paths `sc` may use besides the system, its own directory and its temporary home (tests add their fake here).
 SANDBOX_READ: list[str] = []
@@ -115,6 +116,35 @@ def _pause(message: str) -> None:
     (config.data_dir() / "rate_limit_until").write_text(str(time.time() + seconds))
 
 
+def _execute(home: Path, args: tuple[str, ...]) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(command_line(home, [*args, "--json"]), capture_output=True, text=True,
+                          env=environment(home), timeout=TIMEOUT, cwd=home)
+
+
+def _select_portfolio(home: Path, args: tuple[str, ...]) -> None:
+    """With more than one depot, `sc` needs a saved choice (orders accept no other way) and forgets it at every
+    login. So before each broker command the depot chosen in the app is saved again, if `sc` has another one."""
+    if args[0] != "broker" or args[1] in ("portfolios", "context"):
+        return
+    chosen = store.load_state().get("portfolio")
+    if not chosen:
+        return
+    try:
+        context = json.loads((home / "scalable-cli" / "broker_context.json").read_text(encoding="utf-8"))
+        if context.get("portfolio_id") == chosen:
+            return
+    except (OSError, ValueError):
+        pass
+    done = _execute(home, ("broker", "context", "select", "--portfolio-id", chosen))
+    try:
+        ok = json.loads(done.stdout)["ok"]
+    except (ValueError, KeyError, TypeError):
+        ok = False
+    if ok is not True:
+        store.log("sc", "Depot wählen", (done.stderr or done.stdout).strip()[:300])
+        raise ScError("portfolio_select_failed", "Das gewählte Depot ließ sich nicht setzen - bitte neu wählen.")
+
+
 def run(*args: str) -> dict[str, Any]:
     """`sc <args> --json` once, never repeated. `ok` decides: errors can come with exit code 0."""
     if left := pause_left():
@@ -122,8 +152,8 @@ def run(*args: str) -> dict[str, Any]:
     command = " ".join(["sc", *args])
     try:
         with session_home() as home:
-            done = subprocess.run(command_line(home, [*args, "--json"]), capture_output=True, text=True,
-                                  env=environment(home), timeout=TIMEOUT, cwd=home)
+            _select_portfolio(home, args)
+            done = _execute(home, args)
     except crypto.Locked as error:
         raise ScError("locked", str(error)) from None
     except subprocess.TimeoutExpired:
@@ -143,6 +173,10 @@ def run(*args: str) -> dict[str, Any]:
         error_body = body.get("error") or {}
         code, message = str(error_body.get("code") or "error"), str(error_body.get("message") or "Fehler")
         store.log("sc", command, f"Fehler {code}: {message}")
+        if "multiple portfolios" in message:
+            with store.locked():
+                store.save_state(store.load_state() | {"portfolio": None, "portfolios": []})
+            code, message = "choose_portfolio", CHOOSE_PORTFOLIO
         if code == "rate_limited" or "RATE_LIMITED" in message:
             _pause(message)
             code = "rate_limited"

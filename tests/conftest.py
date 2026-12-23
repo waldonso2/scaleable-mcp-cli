@@ -146,6 +146,8 @@ def site(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str, object]
     # One unclear order, so the page shows the warning and its form too.
     with store.locked():
         state = store.load_state()
+        long = "Depot {}: 20 Positionen, 12.345 € - Palantir Technologies Inc., CrowdStrike Holdings, Vistra"
+        state["portfolios"] = [{"id": f"pf-{n}", "label": long.format(n)} for n in (1, 2)]
         state["blocked"][ISINS["BBB"]] = {"status": "unclear", "side": "buy", "shares": "1", "name": "Beta",
                                           "month": "2000-01", "time": "2000-01-01T10:00"}
         store.save_state(state)
