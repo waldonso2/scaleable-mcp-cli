@@ -1,0 +1,11 @@
+[Unit]
+Description=Momentum-Bot nachts nach einer neuen Version sehen
+
+[Timer]
+# At night: US and German exchanges are closed, and before the daily run at 08:00. Not Persistent: never right after
+# a boot in the middle of a trading day.
+OnCalendar=*-*-* 05:00
+RandomizedDelaySec=30min
+
+[Install]
+WantedBy=timers.target

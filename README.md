@@ -69,6 +69,12 @@ Gut zu wissen:
   prüft das. Offene Orders werden nicht noch einmal angeboten.
 - Die Orderliste gilt nur am Tag des Depotabgleichs.
 
+## Updates
+
+`update` in der Container-Konsole (oder `pct exec <ID> -- update`) holt das neueste Release. Unter *Einstellungen*
+lässt sich das automatische Update einschalten: nachts gegen 5 Uhr, nur signierte Releases, mit Sicherung und
+Rückkehr zur alten Version, falls die neue nicht startet. Die installierte Version steht unten auf jeder Seite.
+
 ## Modelle
 
 Die Seite **Modelle** zeigt jedes Modell mit allen Regeln und Backtest-Werten nebeneinander. Dort wechselst,

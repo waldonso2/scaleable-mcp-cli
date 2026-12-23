@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.12
+
+- Die App zeigt ihre Versionsnummer (unten auf jeder Seite und unter *Einstellungen*).
+- Automatisches Update, unter *Einstellungen* einzuschalten (Standard: aus): nachts gegen 5 Uhr, mit derselben
+  Prüfung, Sicherung und Rückkehr wie `update` in der Konsole. Eine fehlgeschlagene Version wird nicht erneut versucht.
+
 ## 0.2.11
 
 - Das Guthaben kommt jetzt von Scalable (`sc broker cash-breakdown`, ohne Kreditrahmen), abgefragt vor jeder
