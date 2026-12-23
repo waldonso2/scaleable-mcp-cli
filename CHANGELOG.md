@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.7
+
+- Die Konsole des Containers fragt nicht mehr nach einer Anmeldung, sie öffnet direkt als `root` (wie bei den
+  Community-Scripts). Die Web-App verlangt weiter ihr Passwort.
+
 ## 0.2.6
 
 - Neue Seite *Modelle*: die Profile Aggressiv, Normal (Standard) und Defensiv mit allen Regeln und Backtest-Werten

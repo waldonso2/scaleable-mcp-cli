@@ -176,6 +176,21 @@ console_banner() {
   read -r scheme port < <(address_parts)
   install -d -m 0755 /etc/issue.d
   printf 'Momentum-Bot:  %s://\\4:%s\n\n' "$scheme" "$port" >/etc/issue.d/momentum.issue
+  console_autologin
+}
+
+# The Proxmox console opens as root without asking, as with the community scripts: whoever may open it there can
+# `pct enter` anyway. The unit only exists in a container; the web app keeps its own password.
+console_autologin() {
+  local dir="$UNITS/container-getty@1.service.d" file
+  file="$dir/autologin.conf"
+  [ -f "$file" ] && return 0
+  install -d -m 0755 "$dir"
+  # shellcheck disable=SC2016 # $TERM is for systemd to fill in
+  printf '[Service]\nExecStart=\nExecStart=-/sbin/agetty --autologin root --noclear --keep-baud tty%%I 115200,38400,9600 $TERM\n' >"$file"
+  systemctl daemon-reload 2>/dev/null || return 0
+  # Restarting the console would kill what runs in it (an `update` typed there): only while nobody is logged in.
+  pidof login >/dev/null || systemctl try-restart container-getty@1.service 2>/dev/null || true
 }
 
 healthy() {
