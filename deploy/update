@@ -32,6 +32,15 @@ fetch_release() {
     { echo "Das Archiv enthält Dateien, die SHA256SUMS nicht nennt." >&2; return 1; }
 }
 
+# The nightly run (MOMENTUM_AUTO=1) installs a new version only, never while the daily run works, and does not retry
+# one that failed: that would stop the app every night.
+skip_auto() {
+  local installed="$1" version="$2"
+  [ "$(printf '%s\n%s\n' "$installed" "$version" | sort -V | tail -n1)" != "$installed" ] || return 0 # not newer
+  [ "$version" != "$(cat "$BASE/auto-failed" 2>/dev/null)" ] || return 0
+  systemctl is-active --quiet momentum-plan.service
+}
+
 main() {
   [ "$(id -u)" = 0 ] || die "Bitte als root ausführen."
   exec 9>/run/momentum-update.lock
@@ -41,6 +50,9 @@ main() {
   installed=$(cat "$BASE/current/VERSION" 2>/dev/null || true)
   version="${VERSION:-$(latest_release)}"
   valid_version "$version" || die "Keine gültige Version."
+  if [ -n "${MOMENTUM_AUTO:-}" ] && skip_auto "$installed" "$version"; then
+    return 0
+  fi
   if [ -z "${VERSION:-}" ] && [ -n "$installed" ]; then
     if [ "$version" = "$installed" ]; then
       echo "Momentum-Bot $installed ist aktuell; prüfe die Scalable CLI ..."
@@ -68,7 +80,10 @@ main() {
   fi
   fetch_release "$version" "$work/release" "$python" "$verifier" ||
     die "Release $version nicht verifiziert - nichts wurde geändert."
+  # Noted before, removed after: whatever goes wrong in between, the nightly run leaves this version alone.
+  [ -z "${MOMENTUM_AUTO:-}" ] || echo "$version" >"$BASE/auto-failed"
   MOMENTUM_SRC="$work/release/app" bash "$work/release/app/install/setup.sh"
+  rm -f "$BASE/auto-failed"
 }
 
 if [[ "${BASH_SOURCE[0]:-$0}" == "$0" ]]; then

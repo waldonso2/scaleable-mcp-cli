@@ -25,6 +25,6 @@
 {% if read_only %}<p class="notice">Nur-Lese-Modus: es gibt keine Order-Knöpfe.</p>{% endif %}
 {% block content %}{% endblock %}
 </main>
-<footer class="wrap"><p>Keine Anlageberatung. Jede Order liegt in deiner Verantwortung.</p></footer>
+<footer class="wrap"><p>Keine Anlageberatung. Jede Order liegt in deiner Verantwortung.{% if version %} · Version {{ version }}{% endif %}</p></footer>
 </body>
 </html>

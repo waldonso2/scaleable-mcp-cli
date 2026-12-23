@@ -116,3 +116,18 @@ def test_commands_work_without_usr_local_bin_in_path():
 def test_console_logs_in_without_asking():
     script = (ROOT / "install/setup.sh").read_text()
     assert "--autologin root" in script and "  console_autologin\n" in script
+
+
+def test_the_nightly_update_skips_what_it_must_not_install(tmp_path):
+    script = f"""source {ROOT}/deploy/update
+BASE={tmp_path}
+systemctl() {{ return $busy; }}
+busy=1; skip_auto 1.0.0 1.0.0 || exit 1
+skip_auto 1.0.1 1.0.0 || exit 5
+skip_auto 1.0.0 1.0.1 && exit 2
+echo 1.0.1 >"$BASE/auto-failed"; skip_auto 1.0.0 1.0.1 || exit 3
+busy=0; skip_auto 1.0.0 1.0.2 || exit 4
+exit 0"""
+    assert subprocess.run(["bash", "-c", script], check=False).returncode == 0
+    unit = (ROOT / "deploy/momentum-update.service").read_text()
+    assert "ConditionPathExists=/var/lib/momentum/auto_update" in unit and "MOMENTUM_AUTO=1" in unit

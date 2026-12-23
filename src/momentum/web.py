@@ -12,6 +12,7 @@ import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime
+from importlib.metadata import version
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs
@@ -39,6 +40,14 @@ from . import (
 )
 
 HERE = Path(__file__).parent
+AUTO_FAILED = Path("/opt/momentum/auto-failed")  # written by deploy/update
+
+
+def _read_line(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8").strip()[:40]
+    except OSError:
+        return ""
 CSP = ("default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; font-src 'self'; "
        "form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
 HEADERS = {
@@ -213,10 +222,14 @@ def create_app() -> FastAPI:  # noqa: C901 - one function holding the routes; ea
             raise HTTPException(403, "Ungültiges Formular - Seite neu laden.")
         return session, form
 
+    def auto_marker() -> Path:
+        return config.data_dir() / "auto_update"  # momentum-update.service runs only while it exists
+
     def page(request: Request, session: Session, name: str, **values: Any) -> HTMLResponse:
         flash, error, session.flash = session.flash, session.error, ""
         return templates.TemplateResponse(request, name, values | {
-            "csrf": session.csrf, "flash": flash, "flash_error": error, "read_only": config.load()["read_only"]})
+            "csrf": session.csrf, "flash": flash, "flash_error": error, "read_only": config.load()["read_only"],
+            "version": version("momentum")})
 
     def back(path: str) -> RedirectResponse:
         return RedirectResponse(path, status_code=303)
@@ -483,7 +496,21 @@ def create_app() -> FastAPI:  # noqa: C901 - one function holding the routes; ea
         session = current(request)
         state = store.load_state()
         return page(request, session, "settings.html", title="Einstellungen", cfg=plan.params(), scalable=sc.session(),
-                    portfolios=state["portfolios"], portfolio=state["portfolio"])
+                    portfolios=state["portfolios"], portfolio=state["portfolio"],
+                    auto_update=auto_marker().exists(), auto_failed=_read_line(AUTO_FAILED), reauth=reauth(session))
+
+    @app.post("/einstellungen/update")
+    async def auto_update(request: Request) -> Response:
+        session, form = await writing(request)
+        if await confirmed(request, session, form):
+            on = form.get("auto") == "ja"
+            if on:
+                auto_marker().touch(0o600)
+            else:
+                auto_marker().unlink(missing_ok=True)
+            store.log("Update", "automatisch", "an" if on else "aus")
+            session.say("Gespeichert.")
+        return back("/einstellungen")
 
     @app.post("/einstellungen/depots")
     async def portfolios_load(request: Request) -> Response:

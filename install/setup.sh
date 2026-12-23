@@ -207,9 +207,9 @@ healthy() {
 start() {
   [ -d /run/systemd/system ] || return 0
   systemctl daemon-reload
-  systemctl enable -q momentum-web.service momentum-plan.timer momentum-cert.timer
+  systemctl enable -q momentum-web.service momentum-plan.timer momentum-cert.timer momentum-update.timer
   systemctl restart momentum-web.service
-  systemctl start momentum-plan.timer momentum-cert.timer
+  systemctl start momentum-plan.timer momentum-cert.timer momentum-update.timer
   healthy
 }
 

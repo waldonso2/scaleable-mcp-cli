@@ -18,4 +18,13 @@
 
 <h2>Strategie</h2>
 <p>Die Regeln stehen beim Modell „{{ cfg.model_label }}“: <a href="/modelle">Modelle ansehen und ändern</a>. Teilverkäufe gibt es nur in ganzen Aktien.</p>
+
+<h2>Updates</h2>
+<p>Installiert ist Version {{ version }}.</p>
+{% if auto_failed %}<p class="notice bad" role="alert">Das automatische Update auf {{ auto_failed }} ist fehlgeschlagen; es läuft weiter die alte Version. In der Konsole: <code>update</code>.</p>{% endif %}
+<form method="post" action="/einstellungen/update" class="stack"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label><input type="checkbox" name="auto" value="ja"{% if auto_update %} checked{% endif %}> Automatisch aktualisieren (nachts gegen 5 Uhr, nur signierte Releases, mit Datensicherung und Rückfall auf die alte Version)</label>
+{% if reauth %}<label for="password">App-Passwort zur Bestätigung</label>
+<input type="password" id="password" name="password" autocomplete="current-password">{% endif %}
+<button>Speichern</button></form>
 {% endblock %}

@@ -1,0 +1,13 @@
+[Unit]
+Description=Momentum-Bot automatisches Update
+After=network-online.target
+Wants=network-online.target
+# Switched on in the app (Einstellungen): the app can only create this empty marker, nothing else reaches root.
+ConditionPathExists=/var/lib/momentum/auto_update
+
+[Service]
+# Root: the same verified, backed up and rolled back `update` as in the console.
+Type=oneshot
+Environment=HOME=/root MOMENTUM_AUTO=1
+ExecStart=/usr/local/bin/update
+TimeoutStartSec=30min
