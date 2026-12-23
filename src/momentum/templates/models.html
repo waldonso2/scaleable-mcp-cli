@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block content %}
+<p>Aktiv: <strong>{{ models[active].label }}</strong>. Ein Wechsel oder eine Änderung verwirft den Plan; der nächste ist ein Rebalancing, jede Order gibst du weiter einzeln frei.</p>
+
+<h2>Vergleich</h2>
+<div class="scroll" tabindex="0" role="region" aria-label="Vergleich aller Modelle">
+<table class="compare">
+<caption class="sr-only">Alle Regeln und Backtest-Werte je Modell</caption>
+<thead><tr><th scope="col">Regel</th>{% for key, m in models.items() %}<th scope="col">{{ m.label }}{% if key == active %} (aktiv){% endif %}</th>{% endfor %}</tr></thead>
+<tbody>
+{% for label, values in rows %}<tr><th scope="row">{{ label }}</th>{% for v in values %}<td data-label="{{ (models.values()|list)[loop.index0].label }}">{{ v }}</td>{% endfor %}</tr>{% endfor %}
+<tr><th scope="rowgroup" colspan="{{ models|length + 1 }}">Backtest 2018–2026 (historisch, keine Zusage)</th></tr>
+{% for label, values in tests %}<tr><th scope="row">{{ label }}</th>{% for v in values %}<td data-label="{{ (models.values()|list)[loop.index0].label }}">{{ v }}</td>{% endfor %}</tr>{% endfor %}
+</tbody>
+</table>
+</div>
+<p><small>Die Backtest-Werte stammen aus der Modelldatei, nicht aus dieser App. Nach einer Regeländerung entfallen sie. Werte, die seit 2018 aus dem S&amp;P 500 geflogen sind, fehlen darin – das schönt die Ergebnisse.</small></p>
+
+<details><summary>So rechnet jedes Modell</summary>
+<ol>
+<li>Universum: die heutigen Werte des S&amp;P 500.</li>
+<li>Stärke: Kursgewinn in Euro über die eingestellten Monate.</li>
+<li>Auswahl: die stärksten, höchstens so viele je GICS-Branche wie eingestellt.</li>
+<li>Zielgewicht: proportional zur Stärke, nie über dem Höchstgewicht.</li>
+<li>Am Rebalancing-Termin: verkaufen, was nicht mehr in der Auswahl ist, und zu große Positionen kappen.</li>
+<li>Kaufen: fehlende Aktien von der stärksten abwärts in ganzen Stücken; dann Restgeld je eine Aktie an die größte Lücke.</li>
+<li>Nachkauf am Monatsende (falls an): nur kaufen, wenn genug Bargeld liegt.</li>
+<li>Trailing-Stop (falls an): täglich nach Tagesschluss geprüft; der Verkauf wird dir zur Freigabe vorgelegt. Beim Broker liegt keine Stop-Order.</li>
+</ol>
+</details>
+
+<h2>Modelle ändern</h2>
+{% for key, m in models.items() %}
+<div class="notice">
+<h3>{{ m.label }}{% if key == active %} – aktiv{% endif %}{% if m.modell_id %} <small>({{ m.modell_id }})</small>{% endif %}</h3>
+<div class="actions">
+{% if key != active %}
+<form method="post" action="/modelle/aktivieren"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="key" value="{{ key }}"><button>„{{ m.label }}“ aktivieren</button></form>
+{% endif %}
+<form method="post" action="/modelle/kopieren" class="actions"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="key" value="{{ key }}">
+<label for="copy-{{ key }}">Kopie mit Namen</label><input id="copy-{{ key }}" name="label" maxlength="40" size="14" required><button>Kopieren</button></form>
+{% if key in changed and (key in builtin or key != active) %}
+<form method="post" action="/modelle/loeschen"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="key" value="{{ key }}">
+<button>{{ "Auf Auslieferung zurücksetzen" if key in builtin else "Löschen" }}</button></form>
+{% endif %}
+</div>
+<details><summary>„{{ m.label }}“ bearbeiten</summary>
+<form method="post" action="/modelle/speichern" class="stack"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="key" value="{{ key }}">
+<label for="{{ key }}-label">Name</label><input id="{{ key }}-label" name="label" maxlength="40" value="{{ m.label }}" required>
+{% for path, label, kind, value in forms[key] %}
+{% if kind == "bool" %}<label><input type="checkbox" name="{{ path }}" value="ja"{% if value %} checked{% endif %}> {{ label }}</label>
+{% else %}<label for="{{ key }}-{{ path }}">{{ label }}</label><input id="{{ key }}-{{ path }}" name="{{ path }}" inputmode="decimal" size="8" value="{{ '%g'|format(value) }}" required>{% endif %}
+{% endfor %}
+<button>Speichern</button></form>
+</details>
+</div>
+{% endfor %}
+
+<h2>Neues Modell importieren</h2>
+<p>Eine Datei wie <code>strategie-profile.json</code> oder ein einzelnes Modell daraus. Gleiche Namen werden überschrieben. Unbekannte Regeln lehnt die App ab, statt sie zu übergehen.</p>
+<form method="post" action="/modelle/import" class="stack"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label for="file">JSON-Datei</label><input id="file" type="file" accept=".json,application/json" data-into="json">
+<label for="json">oder Inhalt einfügen</label><textarea id="json" name="json" rows="8" cols="40" required></textarea>
+<button>Importieren</button></form>
+{% endblock %}

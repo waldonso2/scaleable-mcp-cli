@@ -186,6 +186,7 @@ def test_monthly_plan_notifies_ntfy_and_home_assistant(world, hook):
     assert b"4 K\xc3\xa4ufe" in body and headers["Click"] == "http://bot.lan:8000"
     settings(notify_url=f"{hook}/api/webhook/abc")
     world.mode("no_session")
+    store.save_plan({})  # one plan a month: as if it were a new one
     assert cli.main(["plan"]) == 0
     assert "anmelden" in json.loads(Hook.received[-1][2])["message"]
     assert store.load_plan()["orders"] is None
@@ -194,7 +195,7 @@ def test_monthly_plan_notifies_ntfy_and_home_assistant(world, hook):
 def test_monthly_plan_failures_are_reported(world, hook, monkeypatch):
     settings(notify_url=hook)
     world.mode("unused")
-    monkeypatch.setattr(strategy, "momentum", lambda t, d, s=0: None)
+    monkeypatch.setattr(strategy, "momentum", lambda t, m, s, r: None)
     assert cli.main(["plan"]) == 1
     assert "fehlgeschlagen" in Hook.received[-1][2].decode()
     world.holdings(etf())

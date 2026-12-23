@@ -1,5 +1,5 @@
 [Unit]
-Description=Momentum-Bot Monatsplan
+Description=Momentum-Bot täglicher Lauf
 After=network-online.target
 Wants=network-online.target
 

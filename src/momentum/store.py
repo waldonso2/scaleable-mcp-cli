@@ -37,8 +37,10 @@ def _write(name: str, value: Any) -> None:
 
 def load_state() -> dict[str, Any]:
     # managed: positions the bot bought; blocked: orders sent or unclear; isins: ticker -> ISIN
-    return {"managed": {}, "isins": {}, "blocked": {}, "access": None, "last_execution": None} | (
-        _read("state") or {})
+    # stops: ISIN -> triggered trailing stop; rebalanced: day of the last rebalancing
+    empty: dict[str, Any] = {"managed": {}, "isins": {}, "blocked": {}, "stops": {}, "rebalanced": None, "access": None,
+             "last_execution": None}
+    return empty | (_read("state") or {})
 
 
 def save_state(state: dict[str, Any]) -> None:
@@ -52,6 +54,15 @@ def load_settings() -> dict[str, Any]:
 
 def save_settings(value: dict[str, Any]) -> None:
     _write("settings", value)
+
+
+def load_models() -> dict[str, Any]:
+    """{active: key, own: {key: model}} (profiles.py)."""
+    return _read("models") or {}
+
+
+def save_models(value: dict[str, Any]) -> None:
+    _write("models", value)
 
 
 def load_backtest() -> dict[str, Any] | None:

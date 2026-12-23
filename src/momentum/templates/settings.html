@@ -6,14 +6,11 @@
 <label for="amount">Einzahlen (+) oder entnehmen (−), €</label>
 <input id="amount" name="amount" inputmode="decimal" size="10" required>
 <button>Vermerken</button></form>
-<p><small>Das verschiebt kein Geld bei Scalable, es sagt dem Bot nur, wie viel er verwenden darf. Eine Entnahme führt in der nächsten Orderliste zu Verkäufen.</small></p>
+<p><small>Das verschiebt kein Geld bei Scalable, es sagt dem Bot nur, wie viel er verwenden darf. Eine Entnahme zählt ab der nächsten Orderliste; ob dafür verkauft wird, bestimmen die Regeln des Modells.</small></p>
 
 <h2>Strategie</h2>
+<p>Die Regeln stehen beim Modell „{{ cfg.model_label }}“: <a href="/modelle">Modelle ansehen und ändern</a>.</p>
 <form method="post" action="/einstellungen" class="stack"><input type="hidden" name="csrf" value="{{ csrf }}">
-{% for key, label, value in fields %}
-<label for="{{ key }}">{{ label }}</label>
-<input id="{{ key }}" name="{{ key }}" inputmode="decimal" size="8" value="{{ '%g'|format(value) }}" required>
-{% endfor %}
 {% for key, label in flags.items() %}
 <label><input type="checkbox" name="{{ key }}" value="ja"{% if cfg[key] %} checked{% endif %}> {{ label }}</label>
 {% endfor %}

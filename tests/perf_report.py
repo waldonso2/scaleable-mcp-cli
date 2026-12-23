@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from momentum import config, plan
+from momentum import plan
 
 from .conftest import PAGES, PHONE, open_order
 
@@ -72,7 +72,7 @@ def test_web_vitals(site, browser):
 
 def test_depot_reconcile(site):
     """The bot's main operation without the market download: depot read and order list."""
-    cfg = config.load()
+    cfg = plan.params()
     current = plan.compute(cfg)
     times = []
     for _ in range(10):

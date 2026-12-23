@@ -1,8 +1,8 @@
 [Unit]
-Description=Momentum-Bot Monatsplan am 1. um 08:00
+Description=Momentum-Bot täglich um 08:00: Trailing-Stop, am Monatsanfang der Plan
 
 [Timer]
-OnCalendar=*-*-01 08:00
+OnCalendar=*-*-* 08:00
 Persistent=true
 
 [Install]

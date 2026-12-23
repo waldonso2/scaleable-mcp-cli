@@ -40,3 +40,5 @@ button.danger { border-color: var(--bad); color: var(--bad); font-weight: 700; }
 pre { overflow-x: auto; background: var(--card); padding: 8px; border-radius: 6px; }
 code, a, td, li { overflow-wrap: anywhere; }
 footer { color: var(--muted); border-top: 1px solid var(--line); margin-top: 24px; }
+.scroll { overflow-x: auto; }
+textarea { width: 100%; max-width: 40rem; font-family: monospace; }

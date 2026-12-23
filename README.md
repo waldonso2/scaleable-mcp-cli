@@ -41,12 +41,13 @@ Mal den Skripten und dem Prüfer vom Branch `main`, danach nur noch dem installi
 Zuerst [die Checkliste für den ersten Echttest](docs/ERSTER-ECHTTEST.md) durchgehen. Kurz: Plan berechnen (etwa
 5 Minuten), **Vorschau** öffnen, alles lesen, **Verwerfen**.
 
-Wer ganz sicher gehen will, setzt vorher `"read_only": true` (siehe *Einstellungen*): Dann meldet sich die App mit
+Wer ganz sicher gehen will, setzt vorher `"read_only": true` (siehe *Konfiguration*): Dann meldet sich die App mit
 `sc login --local-read-only` an und hat keine Order-Knöpfe. Vorschauen gibt es dann in der App nicht.
 
 ## Monatlicher Ablauf
 
-1. Am 1. um 08:00 berechnet der Container den Plan und schickt eine Nachricht mit Link.
+1. Der Container läuft täglich um 08:00: In einem neuen Monat berechnet er den Plan und schickt eine Nachricht mit
+   Link; bei Modellen mit Trailing-Stop prüft er außerdem die Schlusskurse.
 2. In der App bei Scalable anmelden, unter **Plan** auf „Mit Depot abgleichen“.
 3. Am besten zwischen 15:30 und 22:00 Uhr (US-Börse offen): erst die Verkäufe, dann die Käufe - je Order
    **Vorschau**, lesen, **Bestätigen** oder **Verwerfen**. Die Vorschau gilt 15 Minuten; bewegt sich der Kurs, kann
@@ -60,35 +61,43 @@ Gut zu wissen:
   Teilverkäufe können auf Wunsch Bruchstücke nutzen.
 - **Fremde Bestände** (ETFs, selbst gekaufte Aktien) verkauft der Bot nie. Er verkauft höchstens so viele Stücke,
   wie er selbst gekauft hat. Grenzen davon stehen in [ENTSCHEIDUNGEN](docs/ENTSCHEIDUNGEN.md#eigentum).
-- **Kapital ist flexibel:** Start mit `start_capital_eur`; unter *Einstellungen* jederzeit einzahlen oder entnehmen.
-  Investiert wird der Wert der Bot-Positionen plus das Guthaben des Bots.
+- **Kapital ist flexibel:** Start mit dem Startkapital des Modells; unter *Einstellungen* jederzeit einzahlen oder
+  entnehmen. Investiert wird der Wert der Bot-Positionen plus das Guthaben des Bots.
 - **Ausführung:** Eine gesendete Order zählt erst, wenn Scalable sie als ausgeführt meldet; „Mit Depot abgleichen“
   prüft das. Offene Orders werden nicht noch einmal angeboten.
-- **Weniger Umschichten:** Eine Aktie bleibt, solange sie unter den besten 30 ist (`sell_rank`), und wird nicht
-  nachjustiert, solange sie höchstens 25 % vom Zielwert abweicht (`band`).
-- **Backtest:** Vor dem Ändern der Strategie dort die Varianten vergleichen. Er rechnet mit den heutigen
-  Index-Aktien und sieht deshalb besser aus als die Wirklichkeit.
+- **Backtest:** vergleicht die Modelle mit Monatskursen und den heutigen Index-Aktien. Er sieht deshalb besser aus
+  als die Wirklichkeit und rechnet keinen Trailing-Stop mit.
 - Die Orderliste gilt nur am Tag des Depotabgleichs.
 
-## Einstellungen
+## Modelle
 
-Strategie und Kapital: Seite *Einstellungen* in der App (verschlüsselt gespeichert, geht vor `config.json`). Alles
-Übrige: `/etc/momentum/config.json` im Container, danach `systemctl restart momentum-web`. Befehle laufen im Container
-mit `momentum <befehl>` (als Dienstnutzer, mit dem Schlüssel).
+Die Seite **Modelle** zeigt jedes Modell mit allen Regeln und Backtest-Werten nebeneinander. Dort wechselst,
+änderst und kopierst du Modelle oder importierst neue aus JSON (Format: [profiles.json](src/momentum/profiles.json)).
+
+| Modell | Rebalancing | Trailing-Stop |
+|---|---|---|
+| Aggressiv | alle 6 Monate | nein |
+| **Normal** (Standard) | alle 2 Monate | nein |
+| Defensiv | alle 2 Monate | 25 %, dazu Nachkauf am Monatsende |
+
+Alle drei: die 20 stärksten S&P-500-Werte nach 8 Monaten Kursgewinn in Euro, höchstens 4 je Branche, höchstens 13 %
+je Aktie, Kappung ab 20 %. Die Kauf- und Kapp-Regeln wurden mit dem Referenz-Code der Strategie auf 4000
+zufälligen Depots verglichen; Rangliste, Trailing-Stop und Nachkauf nicht.
+
+- Ein Wechsel verwirft den Plan. Der nächste ist ein volles Rebalancing: Was nicht in der neuen Auswahl ist, steht
+  zum Verkauf - jede Order gibst du weiter einzeln frei.
+- **Trailing-Stop:** Es liegt keine Stop-Order beim Broker. Schließt eine Aktie zu weit unter dem Hoch seit Kauf,
+  bekommst du eine Nachricht und gibst den Verkauf selbst frei.
+
+## Konfiguration
+
+Regeln: Seite *Modelle*. Kapital: Seite *Einstellungen*. Alles Übrige: `/etc/momentum/config.json` im Container,
+danach `systemctl restart momentum-web`. Befehle laufen im Container mit `momentum <befehl>` (als Dienstnutzer, mit
+dem Schlüssel).
 
 | Schlüssel | Standard | Bedeutung |
 |---|---|---|
-| `start_capital_eur` | 5000 | Kapital im ersten Monat |
-| `top_n` | 20 | Anzahl Aktien |
-| `lookback_days` | 182 | Zeitraum des Signals |
-| `max_weight` | 0.13 | Obergrenze je Aktie |
-| `min_trade_eur` | 25 | kleinere Anpassungen entfallen |
-| `sell_rank` | 30 | gehaltene Aktien bleiben bis zu diesem Rang |
-| `band` | 0.25 | Abweichung vom Zielwert, die nicht angefasst wird |
-| `skip_days` | 0 | die letzten Tage nicht mitrechnen (30 mit `lookback_days` 365: „12-1“) |
-| `trend_filter` | false | keine Käufe, wenn der S&P 500 unter seinem 200-Tage-Schnitt liegt |
 | `fractional_sells` | false | Teilverkäufe in Bruchstücken |
-| `order_fee_eur` | 0.99 | Ordergebühr im Backtest |
 | `notify_url` | leer | ntfy-Topic-URL oder Home-Assistant-Webhook (`…/api/webhook/<id>`) |
 | `public_url` | bei Installation gesetzt | Link in der Nachricht |
 | `read_only` | false | Nur-Lese-Modus ohne Order-Knöpfe (danach neu bei Scalable anmelden) |

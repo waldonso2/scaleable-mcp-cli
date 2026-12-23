@@ -1,0 +1,204 @@
+{
+  "schema_version": "1.0",
+  "beschreibung": "Top-20-Staerke-Strategie (S&P 500) in drei Risikoprofilen. Regeln siehe STRATEGIE.md.",
+  "standard_profil": "normal",
+  "gemeinsam": {
+    "waehrung": "EUR",
+    "universum": "S&P 500",
+    "universum_quelle": "https://raw.githubusercontent.com/datasets/s-and-p-500-companies/main/data/constituents.csv",
+    "kurse": "adjustierte Tagesschlusskurse, in EUR umgerechnet",
+    "nur_ganze_aktien": true,
+    "gebuehr_je_order_eur": 1.0,
+    "steuer": {
+      "satz": 0.27,
+      "freibetrag_eur_pro_jahr": 1000,
+      "verlustverrechnung": "kalenderjahr_mit_vortrag"
+    },
+    "sicherheit": {
+      "freigabe_je_order_durch_mensch": true,
+      "nur_eigene_bot_positionen": true,
+      "keine_orders_ohne_vorschau": true
+    }
+  },
+  "profile": {
+    "aggressiv": {
+      "label": "Aggressiv",
+      "modell_id": "S8R6D",
+      "start_kapital_eur": 5000,
+      "signal": {
+        "typ": "kursgewinn",
+        "lookback_monate": 8,
+        "letzten_monat_auslassen": false
+      },
+      "auswahl": {
+        "top_n": 20,
+        "max_je_branche": 4,
+        "branchenfeld": "GICS Sector",
+        "nur_indexmitglieder_am_stichtag": true
+      },
+      "gewichtung": {
+        "methode": "staerke",
+        "max_gewicht": 0.13
+      },
+      "rebalancing": {
+        "alle_monate": 6,
+        "stichtag": "letzter_handelstag_im_monat",
+        "verkaufen_wenn": "nicht_mehr_in_top_n",
+        "gehaltene_werte_unveraendert": true
+      },
+      "kauf": {
+        "reihenfolge": "staerkste_zuerst",
+        "stueckzahl": "abrunden(zielbetrag/kurs)",
+        "ueberspringen_wenn_kurs_ueber_zielbetrag": true,
+        "restgeld": {
+          "aktiv": true,
+          "methode": "je_eine_aktie_an_groesste_luecke",
+          "max_gewicht": 0.13
+        }
+      },
+      "kappung": {
+        "aktiv": true,
+        "ausloeser_gewicht": 0.2,
+        "zielgewicht": 0.13,
+        "wann": "rebalancing"
+      },
+      "trailing_stop": {
+        "aktiv": false
+      },
+      "nachkauf_monatsende": {
+        "aktiv": false
+      },
+      "backtest": {
+        "zeitraum": "2018-01-01/2026-12-01",
+        "start_eur": 5000,
+        "wert_nach_aufloesung_eur": 38947.0,
+        "rendite_pa_netto": 0.259,
+        "max_verlust": -0.359,
+        "schlechtestes_jahr": -0.092,
+        "orders_pro_jahr": 59
+      }
+    },
+    "normal": {
+      "label": "Normal",
+      "modell_id": "S8R2D",
+      "start_kapital_eur": 5000,
+      "signal": {
+        "typ": "kursgewinn",
+        "lookback_monate": 8,
+        "letzten_monat_auslassen": false
+      },
+      "auswahl": {
+        "top_n": 20,
+        "max_je_branche": 4,
+        "branchenfeld": "GICS Sector",
+        "nur_indexmitglieder_am_stichtag": true
+      },
+      "gewichtung": {
+        "methode": "staerke",
+        "max_gewicht": 0.13
+      },
+      "rebalancing": {
+        "alle_monate": 2,
+        "stichtag": "letzter_handelstag_im_monat",
+        "verkaufen_wenn": "nicht_mehr_in_top_n",
+        "gehaltene_werte_unveraendert": true
+      },
+      "kauf": {
+        "reihenfolge": "staerkste_zuerst",
+        "stueckzahl": "abrunden(zielbetrag/kurs)",
+        "ueberspringen_wenn_kurs_ueber_zielbetrag": true,
+        "restgeld": {
+          "aktiv": true,
+          "methode": "je_eine_aktie_an_groesste_luecke",
+          "max_gewicht": 0.13
+        }
+      },
+      "kappung": {
+        "aktiv": true,
+        "ausloeser_gewicht": 0.2,
+        "zielgewicht": 0.13,
+        "wann": "rebalancing"
+      },
+      "trailing_stop": {
+        "aktiv": false
+      },
+      "nachkauf_monatsende": {
+        "aktiv": false
+      },
+      "backtest": {
+        "zeitraum": "2018-01-01/2026-12-01",
+        "start_eur": 5000,
+        "wert_nach_aufloesung_eur": 33130.0,
+        "rendite_pa_netto": 0.236,
+        "max_verlust": -0.328,
+        "schlechtestes_jahr": -0.057,
+        "orders_pro_jahr": 130
+      }
+    },
+    "defensiv": {
+      "label": "Defensiv",
+      "modell_id": "S8R2B",
+      "start_kapital_eur": 5000,
+      "signal": {
+        "typ": "kursgewinn",
+        "lookback_monate": 8,
+        "letzten_monat_auslassen": false
+      },
+      "auswahl": {
+        "top_n": 20,
+        "max_je_branche": 4,
+        "branchenfeld": "GICS Sector",
+        "nur_indexmitglieder_am_stichtag": true
+      },
+      "gewichtung": {
+        "methode": "staerke",
+        "max_gewicht": 0.13
+      },
+      "rebalancing": {
+        "alle_monate": 2,
+        "stichtag": "letzter_handelstag_im_monat",
+        "verkaufen_wenn": "nicht_mehr_in_top_n",
+        "gehaltene_werte_unveraendert": true
+      },
+      "kauf": {
+        "reihenfolge": "staerkste_zuerst",
+        "stueckzahl": "abrunden(zielbetrag/kurs)",
+        "ueberspringen_wenn_kurs_ueber_zielbetrag": true,
+        "restgeld": {
+          "aktiv": true,
+          "methode": "je_eine_aktie_an_groesste_luecke",
+          "max_gewicht": 0.13
+        }
+      },
+      "kappung": {
+        "aktiv": true,
+        "ausloeser_gewicht": 0.2,
+        "zielgewicht": 0.13,
+        "wann": "rebalancing"
+      },
+      "trailing_stop": {
+        "aktiv": true,
+        "abstand": 0.25,
+        "referenz": "hoch_seit_kauf",
+        "pruefung": "taeglich_schlusskurs",
+        "ausfuehrung": "naechster_handelstag_eroeffnung",
+        "keine_stop_order_beim_broker": true,
+        "kein_oco": true
+      },
+      "nachkauf_monatsende": {
+        "aktiv": true,
+        "min_bargeld_anteil": 0.05,
+        "nur_kaufen": true
+      },
+      "backtest": {
+        "zeitraum": "2018-01-01/2026-12-01",
+        "start_eur": 5000,
+        "wert_nach_aufloesung_eur": 29403.0,
+        "rendite_pa_netto": 0.22,
+        "max_verlust": -0.3,
+        "schlechtestes_jahr": -0.041,
+        "orders_pro_jahr": 149
+      }
+    }
+  }
+}

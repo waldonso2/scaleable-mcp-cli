@@ -4,7 +4,7 @@ from decimal import Decimal
 
 import pytest
 
-from momentum import config, ledger, plan, sc, store
+from momentum import ledger, plan, sc, store
 
 from .conftest import ISINS, OWN_ETF, etf
 
@@ -108,7 +108,7 @@ def test_duplicate_isin_is_not_ordered(world):
         state = store.load_state()
         state["isins"] = {"AAA": ISINS["AAA"], "BBB": ISINS["AAA"]}
         store.save_state(state)
-    result = plan.compute(config.load())
+    result = plan.compute(plan.params())
     assert ISINS["AAA"] not in {o["isin"] for o in result["orders"]}
 
 
@@ -117,7 +117,7 @@ def test_sold_out_positions_are_forgotten(world):
         state = store.load_state()
         state["managed"][ISINS["DDD"]] = {"ticker": "DDD", "shares": "0", "foreign": "0"}
         store.save_state(state)
-    plan.compute(config.load())
+    plan.compute(plan.params())
     assert ISINS["DDD"] not in store.load_state()["managed"]
 
 
