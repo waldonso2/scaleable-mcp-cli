@@ -7,7 +7,7 @@ Ziel: prüfen, was nur mit deinem Konto prüfbar ist. **Bis Schritt 6 wird nicht
 - [ ] App erreichbar, Login funktioniert, `momentum notify-test` kommt an.
 
 ## 2. Anmelden
-- [ ] App → *Anmelden*: Link und Code erscheinen, Bestätigung klappt, *Status* zeigt „angemeldet“.
+- [ ] App → *Einstellungen → zur Anmeldung*: Link und Code erscheinen, Bestätigung klappt, *Status* zeigt „angemeldet“.
 
 ## 3. Feldnamen prüfen (`momentum discover`, im Container)
 - [ ] `broker holdings`: Liste unter `data.result.items` mit `isin`, `quantity`, `valuation` in Euro.
