@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.13
+
+- Neues Aussehen nach der Vorlage „Coinbase“ aus awesome-design-md: weißer Grund (dunkel nach Systemeinstellung), ein
+  Blau für die Hauptaktion, runde Knöpfe, feine Linien, ausgerichtete Zahlen; die aktuelle Seite ist im Menü markiert.
+
 ## 0.2.12
 
 - Die App zeigt ihre Versionsnummer (unten auf jeder Seite und unter *Einstellungen*).
