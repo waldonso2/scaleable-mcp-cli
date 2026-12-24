@@ -5,8 +5,8 @@
 {% else %}
 {% if job.message %}<p class="notice bad" role="alert">Berechnung fehlgeschlagen: {{ job.message }}</p>{% endif %}
 <div class="actions">
-<form method="post" action="/plan/neu"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Plan neu berechnen</button></form>
-{% if plan %}<form method="post" action="/plan/abgleichen"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Mit Depot abgleichen</button></form>{% endif %}
+<form method="post" action="/plan/neu"><input type="hidden" name="csrf" value="{{ csrf }}"><button{% if not plan %} class="primary"{% endif %}>Plan neu berechnen</button></form>
+{% if plan %}<form method="post" action="/plan/abgleichen"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="primary">Mit Depot abgleichen</button></form>{% endif %}
 </div>
 {% endif %}
 
@@ -84,7 +84,7 @@
 </table>
 {% if not read_only and not job.running and fresh %}
 <form method="post" action="/order/sammel-vorschau" id="batch"><input type="hidden" name="csrf" value="{{ csrf }}">
-<button>Vorschau für alle angehakten Orders</button></form>
+<button class="primary">Vorschau für alle angehakten Orders</button></form>
 <p><small>Danach siehst du alle Vorschauen auf einer Seite und gibst sie dort frei. Noch wird nichts ausgeführt.</small></p>
 {% endif %}
 {% endif %}

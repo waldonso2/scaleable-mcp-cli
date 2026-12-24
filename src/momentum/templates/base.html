@@ -12,10 +12,8 @@
 <header><div class="wrap">
 <span class="brand">Momentum-Bot</span>
 {% if csrf %}
-<nav aria-label="Seiten"><a href="/">Status</a> <a href="/plan">Plan</a>
-<a href="/depot">Depot</a> <a href="/modelle">Modelle</a> <a href="/protokoll">Protokoll</a>
-<a href="/einstellungen">Einstellungen</a>
-<a href="/sicherheit">Sicherheit</a></nav>
+<nav aria-label="Seiten">{% for path, name in [("/", "Status"), ("/plan", "Plan"), ("/depot", "Depot"), ("/modelle", "Modelle"), ("/protokoll", "Protokoll"), ("/einstellungen", "Einstellungen"), ("/sicherheit", "Sicherheit")] %}
+<a href="{{ path }}"{% if request.url.path == path %} aria-current="page"{% endif %}>{{ name }}</a>{% endfor %}</nav>
 <form method="post" action="/abmelden-app"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Abmelden</button></form>
 {% endif %}
 </div></header>
